@@ -8,5 +8,5 @@ PyQt6-Charts==6.12.1
 matplotlib==3.11.2
 
 # Analisis estatico
-ruff==0.17.5
+ruff==0.17.6
 bandit==1.9.4
