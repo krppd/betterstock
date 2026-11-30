@@ -17,7 +17,6 @@ from services.importador.modelo import (
     Opciones,
     ResultadoImportacion,
 )
-from services.plan_motor import limite
 from utils.formato import parsear_fecha
 
 _COLUMNAS = (
@@ -70,12 +69,6 @@ class ServicioImportacion:
 
     def importaciones_realizadas(self) -> int:
         return self._importaciones.total()
-
-    def limite_alcanzado(self) -> bool:
-        maximo = limite("importaciones")
-        if maximo is None:
-            return False
-        return self.importaciones_realizadas() >= maximo
 
     def importadores_disponibles(self) -> list[dict]:
         return []
@@ -158,9 +151,6 @@ class ServicioImportacion:
         creados: set[str] = set()
         actualizados: set[str] = set()
         omitidos: set[str] = set()
-        cupo = self._cupo_productos(conexion)
-        recortados = 0
-        total_nuevos = 0
         for fila in filas:
             resultado.avisos.extend(fila.avisos)
             if fila.errores:
@@ -179,13 +169,8 @@ class ServicioImportacion:
                 if not opciones.crear_nuevos:
                     omitidos.add(codigo)
                     continue
-                if cupo is not None and cupo <= 0:
-                    total_nuevos += 1
-                    continue
                 if self._crear(conexion, fila, codigo, resultado):
                     creados.add(codigo)
-                    if cupo is not None:
-                        cupo -= 1
             else:
                 if self._actualizar(conexion, fila, codigo, opciones, resultado):
                     if codigo not in creados:
@@ -195,22 +180,6 @@ class ServicioImportacion:
         resultado.creados = len(creados)
         resultado.actualizados = len(actualizados)
         resultado.omitidos = len(omitidos)
-        resultado.recortados = total_nuevos
-        if total_nuevos:
-            titulo = "Gratis"
-            maximo = limite("productos")
-            resultado.avisos.append(
-                f"Límite del plan {titulo}: admite hasta {maximo} productos; "
-                f"{total_nuevos} filas nuevas quedaron fuera de la importación.")
-
-    def _cupo_productos(self, conexion) -> int | None:
-        """Cupos disponibles según el límite de productos del plan; None ilimitado."""
-        maximo = limite("productos")
-        if maximo is None:
-            return None
-        total = conexion.execute("SELECT COUNT(*) FROM productos").fetchone()[0]
-        return max(0, maximo - int(total))
-
     def _buscar(self, conexion, codigo: str):
         return conexion.execute(
             f"SELECT {_COLUMNAS} FROM productos WHERE codigo = ?", (codigo,)).fetchone()

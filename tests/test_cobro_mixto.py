@@ -24,12 +24,18 @@ from services.estadisticas_ventas import EstadisticasVentas
 from services.gestor_fiado import GestorFiado
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
+from services.medios_edicion import MEDIOS_DE_LA_EDICION
 from services.ticket import _lineas_ticket
 from views.ventana_cobro import VentanaCobro
 from views.ventana_detalle_venta import VentanaDetalleVenta
 
 HOY = date(2026, 10, 25)
 TOTAL = 3000.0
+
+# Sin pago mixto en esta edición, los tests del flujo mixto se saltean.
+HAY_MIXTO = METODO_MIXTO in MEDIOS_DE_LA_EDICION
+requiere_mixto = pytest.mark.skipif(
+    not HAY_MIXTO, reason="el pago mixto no está en esta edición")
 
 
 @pytest.fixture(scope="session")
@@ -85,6 +91,7 @@ def _agregar(cobro: VentanaCobro, metodo: str, monto: float | None = None,
     cobro.agregar_pago()
 
 
+@requiere_mixto
 def test_sin_pagos_y_sin_mixto_el_cobro_queda_como_hoy(tmp_path, aplicacion):
     cobro, _ = _armar(tmp_path)
     assert cobro.metodo == METODO_EFECTIVO
@@ -106,6 +113,7 @@ def test_sin_pagos_y_sin_mixto_el_cobro_queda_como_hoy(tmp_path, aplicacion):
     assert cobro.result() == QDialog.DialogCode.Accepted
 
 
+@requiere_mixto
 def test_en_modo_mixto_se_muestra_el_panel_de_pagos(tmp_path, aplicacion):
     cobro, _ = _armar(tmp_path)
     _en_modo_mixto(cobro)
@@ -119,6 +127,7 @@ def test_en_modo_mixto_se_muestra_el_panel_de_pagos(tmp_path, aplicacion):
     assert cobro.ui.lblSaldo.isVisibleTo(cobro)
 
 
+@requiere_mixto
 def test_en_modo_mixto_sin_parciales_cobrar_exige_registrar(tmp_path, aplicacion):
     cobro, _ = _armar(tmp_path)
     _en_modo_mixto(cobro)
@@ -130,6 +139,7 @@ def test_en_modo_mixto_sin_parciales_cobrar_exige_registrar(tmp_path, aplicacion
     assert cobro.result() != QDialog.DialogCode.Accepted
 
 
+@requiere_mixto
 def test_al_salir_de_mixto_con_pagos_revierte_la_seleccion(tmp_path, aplicacion):
     cobro, _ = _armar(tmp_path)
     _en_modo_mixto(cobro)
@@ -142,6 +152,7 @@ def test_al_salir_de_mixto_con_pagos_revierte_la_seleccion(tmp_path, aplicacion)
     assert len(cobro.pagos) == 1
 
 
+@requiere_mixto
 def test_agregar_pagos_acumula_y_deja_pendiente_en_cero(tmp_path, aplicacion):
     cobro, _ = _armar(tmp_path)
     _en_modo_mixto(cobro)
@@ -158,6 +169,7 @@ def test_agregar_pagos_acumula_y_deja_pendiente_en_cero(tmp_path, aplicacion):
     assert "completo" in cobro.ui.lblPagos.text()
 
 
+@requiere_mixto
 def test_quitar_pago_saca_el_ultimo(tmp_path, aplicacion):
     cobro, _ = _armar(tmp_path)
     _en_modo_mixto(cobro)
@@ -169,6 +181,7 @@ def test_quitar_pago_saca_el_ultimo(tmp_path, aplicacion):
     assert "Débito" not in cobro.ui.lblPagos.text()
 
 
+@requiere_mixto
 def test_el_pago_en_cero_no_se_agrega(tmp_path, aplicacion):
     cobro, _ = _armar(tmp_path)
     _en_modo_mixto(cobro)
@@ -179,6 +192,7 @@ def test_el_pago_en_cero_no_se_agrega(tmp_path, aplicacion):
     assert cobro.pagos == ()
 
 
+@requiere_mixto
 def test_el_vuelto_de_efectivo_sobrante_en_el_cierre(tmp_path, aplicacion):
     cobro, _ = _armar(tmp_path)
     _en_modo_mixto(cobro)
@@ -191,6 +205,7 @@ def test_el_vuelto_de_efectivo_sobrante_en_el_cierre(tmp_path, aplicacion):
     assert cobro.pagos[1].vuelto == 100
 
 
+@requiere_mixto
 def test_el_cierre_en_efectivo_con_faltante_avisa_y_no_acepta(tmp_path, aplicacion):
     cobro, _ = _armar(tmp_path)
     _en_modo_mixto(cobro)
@@ -205,6 +220,7 @@ def test_el_cierre_en_efectivo_con_faltante_avisa_y_no_acepta(tmp_path, aplicaci
     assert len(cobro.pagos) == 1
 
 
+@requiere_mixto
 def test_el_fiado_del_cierre_usa_el_cliente_elegido(tmp_path, aplicacion):
     cobro, cliente = _armar(tmp_path)
     _en_modo_mixto(cobro)
@@ -216,6 +232,7 @@ def test_el_fiado_del_cierre_usa_el_cliente_elegido(tmp_path, aplicacion):
     assert cobro.cliente_fiado == cliente.identificador
 
 
+@requiere_mixto
 def test_el_fiado_del_cierre_respeta_el_tope(tmp_path, aplicacion):
     cobro, cliente = _armar(tmp_path, limite=999)
     _en_modo_mixto(cobro)
@@ -231,6 +248,7 @@ def test_el_fiado_del_cierre_respeta_el_tope(tmp_path, aplicacion):
     assert len(cobro.pagos) == 1
 
 
+@requiere_mixto
 def test_no_puede_haber_dos_pagos_fiados(tmp_path, aplicacion):
     cobro, _ = _armar(tmp_path)
     _en_modo_mixto(cobro)
@@ -242,6 +260,7 @@ def test_no_puede_haber_dos_pagos_fiados(tmp_path, aplicacion):
     assert len(cobro.pagos) == 1
 
 
+@requiere_mixto
 def test_la_venta_mixta_guarda_y_muestra_los_pagos(tmp_path, aplicacion):
     stock = GestorStock(
         ProductoRepositorio(tmp_path / "productos.csv"),

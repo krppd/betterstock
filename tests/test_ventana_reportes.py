@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+from PyQt6.QtCore import QDate, QEvent, QPointF, Qt
+from PyQt6.QtGui import QMouseEvent
+from PyQt6.QtWidgets import QApplication
+
+from models.producto import Producto
+from repositories.categoria_repositorio import CategoriaRepositorio
+from repositories.movimiento_repositorio import MovimientoRepositorio
+from repositories.producto_repositorio import ProductoRepositorio
+from repositories.sqlite import conectar, ruta_db
+from services.gestor_stock import GestorStock
+from views.ventana_reportes import VentanaReportes
+
+
+@pytest.fixture(scope="session")
+def aplicacion() -> QApplication:
+    existente = QApplication.instance()
+    if existente is not None:
+        return existente
+    return QApplication([])
+
+
+@pytest.fixture
+def reportes(tmp_path, aplicacion) -> VentanaReportes:
+    base = ruta_db(tmp_path / "datos" / "betterstock.db")
+    conectar(base).close()
+    stock = GestorStock(
+        ProductoRepositorio(base), MovimientoRepositorio(base), CategoriaRepositorio(base))
+    stock.inicializar()
+    stock.guardar_producto(Producto(
+        codigo="1", nombre="Yerba", precio_costo=100, precio_venta=200,
+        stock_actual=10, stock_minimo=2))
+    stock.registrar_movimiento("Entrada", "1", 5, date.today(), motivo="compra")
+    ventana = VentanaReportes(stock)
+    ventana.resize(700, 400)
+    ventana.show()
+    aplicacion.processEvents()
+    return ventana
+
+
+def _click(campo, aplicacion) -> None:
+    evento = QMouseEvent(
+        QEvent.Type.MouseButtonPress, QPointF(10, 10),
+        Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier)
+    aplicacion.sendEvent(campo.lineEdit(), evento)
+    aplicacion.processEvents()
+
+
+def test_el_calendario_esta_cerrado_hasta_que_se_usa(reportes):
+    assert not reportes.ui.dateDesde.calendarWidget().isVisible()
+
+
+def test_un_clic_en_el_campo_abre_el_calendario(reportes, aplicacion):
+    _click(reportes.ui.dateDesde, aplicacion)
+    assert reportes.ui.dateDesde.calendarWidget().isVisible()
+
+
+def test_el_campo_de_fecha_explica_como_se_usa(reportes):
+    for campo in (reportes.ui.dateDesde, reportes.ui.dateHasta):
+        assert campo.toolTip(), "el campo tiene que decir cómo se elige la fecha"
+
+
+def test_un_rango_invertido_avisa_en_vez_de_quedar_vacio(reportes):
+    avisos: list[tuple[str, str]] = []
+    reportes.mostrar_advertencia = lambda titulo, mensaje: avisos.append((titulo, mensaje))
+    reportes.ui.dateDesde.setDate(QDate.currentDate())
+    reportes.ui.dateHasta.setDate(QDate(2020, 1, 1))
+
+    reportes.filtrar_reportes()
+
+    assert len(avisos) == 1
+    assert "desde" in avisos[0][1]
+
+
+def test_un_rango_valido_sigue_filtrando(reportes):
+    avisos: list[tuple[str, str]] = []
+    reportes.mostrar_advertencia = lambda titulo, mensaje: avisos.append((titulo, mensaje))
+    reportes.ui.dateDesde.setDate(QDate.currentDate().addDays(-30))
+    reportes.ui.dateHasta.setDate(QDate.currentDate())
+
+    reportes.filtrar_reportes()
+
+    assert not avisos
+    assert reportes.ui.tableWidget.rowCount() == 1

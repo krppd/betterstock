@@ -34,19 +34,51 @@ class VentanaReportes(QWidget, VentanaBase):
         self.ui.dateHasta.setDate(QtCore.QDate.currentDate())
         self.ui.btnFiltrar.clicked.connect(self.filtrar_reportes)
 
+        for campo in (self.ui.dateDesde, self.ui.dateHasta):
+            campo.lineEdit().installEventFilter(self)
+            campo.setToolTip("Hacé clic para elegir la fecha, o escribila yyyy/mm/dd")
+
         self.ui.lblTotal.setFont(fuente(TAMANO_SMALL, negrita=True, tabular=True))
         self.ui.lblTotal.setVisible(self._admin)
 
         self.filtrar_reportes()
 
+    def eventFilter(self, origen, evento) -> bool:
+        if evento.type() == QtCore.QEvent.Type.MouseButtonPress:
+            for campo in (self.ui.dateDesde, self.ui.dateHasta):
+                if origen is campo.lineEdit():
+                    self._abrir_calendario(campo)
+                    return True
+        return super().eventFilter(origen, evento)
+
+    def _abrir_calendario(self, campo) -> None:
+        calendario = campo.calendarWidget()
+        if calendario is None:
+            return
+        calendario.setWindowFlags(
+            QtCore.Qt.WindowType.Popup | QtCore.Qt.WindowType.FramelessWindowHint)
+        calendario.setSelectedDate(campo.date())
+        origen = campo.mapToGlobal(QtCore.QPoint(0, campo.height()))
+        calendario.move(origen)
+        calendario.show()
+
     def al_mostrar(self) -> None:
         self.filtrar_reportes()
 
     def filtrar_reportes(self) -> None:
+        desde = self.ui.dateDesde.date().toPyDate()
+        hasta = self.ui.dateHasta.date().toPyDate()
+        if desde > hasta:
+            # Sin aviso la tabla queda vacía sin explicar por qué.
+            self.mostrar_advertencia(
+                "Rango de fechas",
+                "La fecha desde es posterior a la fecha hasta.\n\n"
+                "Cambiá el rango para ver los movimientos.")
+            return
         productos = self._gestor_stock.productos_por_codigo()
         movimientos = self._gestor_stock.filtrar_movimientos(
-            desde=self.ui.dateDesde.date().toPyDate(),
-            hasta=self.ui.dateHasta.date().toPyDate(),
+            desde=desde,
+            hasta=hasta,
             tipo=self.ui.cmbTipo.currentText(),
         )
 

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PyQt6.QtCore import Qt, QUrl
-from PyQt6.QtGui import QColor, QDesktopServices, QFont
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor, QFont
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -409,16 +409,6 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         self.lblPlan.setObjectName("lblPlan")
         disposicion.addWidget(self.lblPlan)
 
-        self.lblLimites = BodyLabel(grupo)
-        self.lblLimites.setObjectName("lblLimites")
-        self.lblLimites.setWordWrap(True)
-        disposicion.addWidget(self.lblLimites)
-
-        self.btnVerPlanes = PushButton(FIF.INFO, "Conocé más funciones en la web", grupo)
-        self.btnVerPlanes.setObjectName("btnVerPlanes")
-        self.btnVerPlanes.clicked.connect(self._ver_planes)
-        disposicion.addWidget(self.btnVerPlanes)
-
         self._agregar_seccion(grupo)
         self._refrescar_plan()
 
@@ -603,11 +593,6 @@ class VentanaConfiguracion(QDialog, VentanaBase):
 
     def _refrescar_plan(self) -> None:
         self.lblPlan.setText("BetterStock — Edición Libre")
-        self.lblLimites.setText("Para conocer más funciones avanzadas, visitá la web oficial de BetterStock Pro.")
-        _envuelto(self.lblLimites)
-
-    def _ver_planes(self) -> None:
-        QDesktopServices.openUrl(QUrl("https://betterstock.tech"))
 
     def validar_cuit(self, texto: str) -> None:
         if not texto.strip():

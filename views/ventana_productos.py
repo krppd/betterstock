@@ -3,8 +3,7 @@ from __future__ import annotations
 from datetime import date
 
 from PyQt6 import QtCore, QtWidgets
-from PyQt6.QtCore import QTimer, QUrl
-from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QDialog, QVBoxLayout, QWidget
 from qfluentwidgets import (
     FluentIcon as FIF,
@@ -20,7 +19,6 @@ from repositories.importacion_repositorio import ImportacionRepositorio
 from services.excepciones import ErrorNegocio
 from services.gestor_stock import GestorStock
 from services.importador.servicio import ServicioImportacion
-from services.plan_motor import CONTACTO, excedido, limite, plan_actual
 from ui.estilos import ROJO_TEXTO, escala
 from ui.generated.productos_ui import Ui_Form as Ui_ProductosForm
 from ui.widgets.notificacion import Notificacion
@@ -51,7 +49,6 @@ class VentanaProductos(QWidget, VentanaBase):
         self._admin = Usuario.es_admin(permiso)
         self.formulario: FormularioProducto | None = None
         self._productos_mostrados: list[Producto] = []
-        self._limite_avisado = False
         self._servicio_importacion: ServicioImportacion | None = None
         self.ui = Ui_ProductosForm()
         self.ui.setupUi(self)
@@ -202,8 +199,7 @@ class VentanaProductos(QWidget, VentanaBase):
     def abrir_formulario(self) -> None:
         if not self._puede_editar():
             return
-        self._mostrar_formulario(FormularioProducto(
-            self._gestor_stock, al_antes_de_guardar=self._al_antes_de_guardar))
+        self._mostrar_formulario(FormularioProducto(self._gestor_stock))
 
     def agregar_categoria(self) -> None:
         """Abre el alta de una categoría, que después aparece en el formulario de producto."""
@@ -307,38 +303,6 @@ class VentanaProductos(QWidget, VentanaBase):
         if not self._puede_editar():
             return False
         return self._mostrar_formulario(FormularioProducto(self._gestor_stock, producto))
-
-    def _al_antes_de_guardar(self, producto: Producto) -> None:
-        self._avisar_limite_productos(producto)
-
-    def _avisar_limite_productos(self, producto: Producto) -> None:
-        if self._limite_avisado:
-            return
-        try:
-            if self._gestor_stock.repositorio_productos.buscar(producto.codigo) is not None:
-                return
-            cantidad = len(self._gestor_stock.listar_productos())
-        except Exception:
-            return
-        if not excedido("productos", cantidad + 1):
-            return
-        maximo = limite("productos")
-        titulo = plan_actual().get("titulo", "Gratis")
-        eleccion = self.elegir(
-            "Límite del plan",
-            f"Llegaste al límite de {maximo} productos del plan {titulo}. "
-            "Podés pasar a un plan superior para seguir sumando productos.",
-            [
-                ("planes", "Ver planes", "aceptar"),
-                ("continuar", "Continuar igual", "ayuda"),
-            ],
-        )
-        if eleccion != "continuar":
-            self._limite_avisado = True
-            QDesktopServices.openUrl(QUrl(f"mailto:{CONTACTO}"))
-            raise ErrorNegocio(
-                f"El plan {titulo} admite hasta {maximo} productos. "
-                "Se canceló el guardado.")
 
     def _eliminar(self, codigo: str, nombre: str) -> bool:
         """Elimina el producto, previa confirmación. Devuelve ``True`` si se eliminó."""

@@ -1,11 +1,4 @@
-"""El límite "productos" del plan cuenta productos: no limita el stock por producto.
-
-Reponer stock por encima de ese número debe funcionar, y el aviso del plan solo
-aparece al crear el producto que excede la cantidad permitida (no al editar).
-"""
 from __future__ import annotations
-
-from types import SimpleNamespace
 
 import pytest
 from PyQt6.QtWidgets import QApplication, QDialog
@@ -73,8 +66,7 @@ def _formulario(topes: list[tuple[str, str]], tmp_path, producto=None) -> Formul
 
 
 def _formulario_nuevo(ventana: VentanaProductos, stock: GestorStock) -> FormularioProducto:
-    formulario = FormularioProducto(
-        stock, al_antes_de_guardar=ventana._al_antes_de_guardar)
+    formulario = FormularioProducto(stock)
     formulario.ui.txtCodigo.setText("2002")
     formulario.ui.txtNombre.setText("Clavos")
     formulario.ui.spnStock.setValue(5)
@@ -118,69 +110,37 @@ def test_alta_con_stock_sobre_el_limite_se_guarda(tmp_path, aplicacion):
     assert stock.buscar_producto("2002").stock_actual == 60
 
 
-def test_al_crear_el_producto_51_avisa_y_no_guarda_si_no_continua(
-        tmp_path, aplicacion, monkeypatch):
+def test_crear_un_producto_mas_alla_de_cincuenta_no_avisa_nada(tmp_path, aplicacion):
     ventana, stock = _ventana(tmp_path, LIMITE_PRODUCTOS)
-    monkeypatch.setattr(
-        "views.ventana_productos.QDesktopServices",
-        SimpleNamespace(openUrl=lambda _url: False))
-    avisos: list[tuple[str, str]] = []
-
-    def elegir(titulo: str, mensaje: str, _opciones) -> str:
-        avisos.append((titulo, mensaje))
-        return "planes"
-
-    monkeypatch.setattr(ventana, "elegir", elegir)
-    errores: list[tuple[str, str]] = []
+    estilo: list[tuple] = []
     formulario = _formulario_nuevo(ventana, stock)
-    formulario.mostrar_advertencia = lambda titulo, mensaje: errores.append((titulo, mensaje))
+    formulario.mostrar_advertencia = lambda *a: estilo.append(a)
 
     formulario.guardar_producto()
 
-    assert len(avisos) == 1
-    assert avisos[0][0] == "Límite del plan"
-    assert f"{LIMITE_PRODUCTOS} productos" in avisos[0][1]
-    assert formulario.result() != QDialog.DialogCode.Accepted
-    assert errores and "Se canceló el guardado" in errores[0][1]
-    assert stock.buscar_producto("2002") is None
-
-
-def test_al_crear_el_producto_51_guarda_si_se_continua(
-        tmp_path, aplicacion, monkeypatch):
-    ventana, stock = _ventana(tmp_path, LIMITE_PRODUCTOS)
-    avisos: list[tuple[str, str]] = []
-
-    def elegir(titulo: str, mensaje: str, _opciones) -> str:
-        avisos.append((titulo, mensaje))
-        return "continuar"
-
-    monkeypatch.setattr(ventana, "elegir", elegir)
-    formulario = _formulario_nuevo(ventana, stock)
-
-    formulario.guardar_producto()
-
-    assert len(avisos) == 1
-    assert avisos[0][0] == "Límite del plan"
+    assert estilo == []
     assert formulario.result() == QDialog.DialogCode.Accepted
     assert stock.buscar_producto("2002") is not None
 
 
-def test_editar_producto_no_dispara_el_aviso_de_cantidad(
-        tmp_path, aplicacion, monkeypatch):
+def test_no_hay_aviso_de_limite_en_la_ventana_de_productos(tmp_path, aplicacion):
+    ventana, _ = _ventana(tmp_path, LIMITE_PRODUCTOS)
+    assert not hasattr(ventana, "_avisar_limite_productos")
+    assert not hasattr(ventana, "_al_antes_de_guardar")
+
+
+def test_editar_un_producto_con_stock_alto_guarda_sin_pedir_permiso(
+        tmp_path, aplicacion):
     ventana, stock = _ventana(tmp_path, LIMITE_PRODUCTOS)
-    llamadas: list[tuple] = []
-    monkeypatch.setattr(
-        ventana, "elegir",
-        lambda *args, **kwargs: llamadas.append(args) or "continuar")
-    formulario = FormularioProducto(
-        stock, stock.buscar_producto("1001"),
-        al_antes_de_guardar=ventana._al_antes_de_guardar)
+    estilo: list[tuple] = []
+    formulario = FormularioProducto(stock, stock.buscar_producto("1001"))
+    formulario.mostrar_advertencia = lambda *a: estilo.append(a)
     formulario.ui.txtNombre.setText("Tornillos nuevos")
     formulario.ui.spnStock.setValue(60)
 
     formulario.guardar_producto()
 
-    assert llamadas == []
+    assert estilo == []
     assert formulario.result() == QDialog.DialogCode.Accepted
     guardado = stock.buscar_producto("1001")
     assert guardado.nombre == "Tornillos nuevos"

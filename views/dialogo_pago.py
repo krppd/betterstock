@@ -22,6 +22,7 @@ from qfluentwidgets import (
 from models.medio_pago import MEDIOS, METODO_FIADO
 from services.excepciones import ErrorValidacion
 from services.gestor_fiado import GestorFiado
+from services.medios_edicion import MEDIOS_DE_LA_EDICION
 from ui.estilos import TAMANO_BODY, fuente
 from utils.formato import formatear_dinero
 from views.ventana_base import VentanaBase
@@ -64,8 +65,11 @@ class DialogoPago(QDialog, VentanaBase):
         self.cmbMedio = ComboBox(self)
         self.cmbMedio.setObjectName("cmbMedio")
         for etiqueta, codigo in MEDIOS:
-            if codigo != METODO_FIADO:
-                self.cmbMedio.addItem(etiqueta, userData=codigo)
+            if codigo == METODO_FIADO:
+                continue
+            if codigo not in MEDIOS_DE_LA_EDICION:
+                continue
+            self.cmbMedio.addItem(etiqueta, userData=codigo)
         self.btnGuardar = PrimaryPushButton("Registrar pago", self)
         self.btnGuardar.setObjectName("btnGuardar")
         self.btnCancelar = PushButton("Cancelar", self)

@@ -23,19 +23,12 @@ from qfluentwidgets import (
 )
 
 from models import medio_pago
-from models.medio_pago import (
-    MEDIOS,
-    METODO_EFECTIVO,
-    METODO_FIADO,
-    METODO_MIXTO,
-    METODO_MP,
-    METODO_TRANSFERENCIA,
-    descripcion_de,
-)
+from models.medio_pago import METODO_EFECTIVO, METODO_FIADO, METODO_MP, METODO_TRANSFERENCIA
 from models.venta import Venta
 from models.venta_registrada import PagoVenta
 from services.excepciones import ErrorValidacion
 from services.gestor_fiado import GestorFiado
+from services.medios_edicion import MEDIOS_PARA_ELEGIR
 from ui.estilos import ROJO_TEXTO, VERDE_TEXTO, TAMANO_BODY, TAMANO_DISPLAY, TAMANO_MICRO, fuente
 from ui.tema import color as color_tema
 from ui.widgets.etiqueta_rodante import EtiquetaRodante
@@ -45,6 +38,8 @@ from views.ventana_base import VentanaBase
 
 COLOR_DETALLE = color_tema("gris_detalle")
 MAXIMO_MONTO = 1_000_000_000_000.0
+
+MEDIOS_DE_LA_EDICION = MEDIOS_PARA_ELEGIR
 
 
 class _FluentComboBox(ComboBox):
@@ -60,10 +55,9 @@ class _UiCompat:
     def __init__(self, owner) -> None:
         for attr in (
             "verticalLayout", "lblTotalPagar", "lblTotalCobrar", "lblDetalle", "linea",
-            "lblMetodo", "cmbMetodo", "lblMedioParcial", "cmbMedioParcial",
-            "lblCliente", "cmbCliente", "lblSaldo", "lblMonto", "spnMonto",
-            "lblVuelto", "lblDatos", "txtDatos", "lblPagos", "hlyPagos",
-            "btnAgregar", "btnQuitar", "hlyBotones", "btnCancelar", "btnCobrar",
+            "lblMetodo", "cmbMetodo", "lblCliente", "cmbCliente", "lblSaldo", "lblMonto",
+            "spnMonto", "lblVuelto", "lblDatos", "txtDatos", "hlyPagos",
+            "hlyBotones", "btnCancelar", "btnCobrar",
         ):
             setattr(self, attr, getattr(owner, attr))
 
@@ -74,25 +68,18 @@ class VentanaCobro(QDialog, VentanaBase):
         self._venta = venta
         self._total = round(venta.total, 2)
         self._fiado = fiado
-        self._pagos: list[PagoVenta] = []
-        self._cliente_fiado = ""
         self._iniciar_interfaz()
-        for etiqueta, codigo in MEDIOS:
+        for etiqueta, codigo in MEDIOS_DE_LA_EDICION:
             self.ui.cmbMetodo.addItem(etiqueta, codigo)
-            self.ui.cmbMedioParcial.addItem(etiqueta, codigo)
-        self.ui.cmbMetodo.addItem("Pago mixto", METODO_MIXTO)
         self._cargar_clientes()
         self.ui.lblTotalCobrar.mostrar(formatear_dinero(self.total_cobrar))
         self._ampliar_spinbox(self.total_cobrar)
         self.ui.spnMonto.setValue(self.total_cobrar)
         self.ui.cmbMetodo.currentIndexChanged.connect(self._elegir_metodo)
-        self.ui.cmbMedioParcial.currentIndexChanged.connect(self.actualizar)
         self.ui.cmbCliente.currentIndexChanged.connect(self.actualizar)
         self.ui.spnMonto.valueChanged.connect(self.actualizar)
         self.ui.btnCobrar.clicked.connect(self.aceptar)
         self.ui.btnCancelar.clicked.connect(self.reject)
-        self.ui.btnAgregar.clicked.connect(self.agregar_pago)
-        self.ui.btnQuitar.clicked.connect(self.quitar_pago)
         self.ui.btnCobrar.setDefault(True)
         self.ui.btnCancelar.setAutoDefault(False)
         self.actualizar()
@@ -144,17 +131,6 @@ class VentanaCobro(QDialog, VentanaBase):
         self.cmbMetodo.setMinimumHeight(30)
         layout.addWidget(self.cmbMetodo)
 
-        self.lblMedioParcial = BodyLabel("Medio del pago parcial:", self)
-        self.lblMedioParcial.setObjectName("lblMedioParcial")
-        self.lblMedioParcial.setVisible(False)
-        layout.addWidget(self.lblMedioParcial)
-
-        self.cmbMedioParcial = _FluentComboBox(self)
-        self.cmbMedioParcial.setObjectName("cmbMedioParcial")
-        self.cmbMedioParcial.setMinimumHeight(30)
-        self.cmbMedioParcial.setVisible(False)
-        layout.addWidget(self.cmbMedioParcial)
-
         self.lblCliente = BodyLabel("Cliente:", self)
         self.lblCliente.setObjectName("lblCliente")
         layout.addWidget(self.lblCliente)
@@ -197,23 +173,8 @@ class VentanaCobro(QDialog, VentanaBase):
         self.txtDatos.setMinimumHeight(30)
         layout.addWidget(self.txtDatos)
 
-        self.lblPagos = BodyLabel("", self)
-        self.lblPagos.setFont(fuente(TAMANO_BODY))
-        self.lblPagos.setObjectName("lblPagos")
-        self.lblPagos.setWordWrap(True)
-        self.lblPagos.setVisible(False)
-        layout.addWidget(self.lblPagos)
-
         self.hlyPagos = QHBoxLayout()
         self.hlyPagos.setObjectName("hlyPagos")
-        self.btnAgregar = PushButton("Registrar dinero parcial", self)
-        self.btnAgregar.setObjectName("btnAgregar")
-        self.btnAgregar.setMinimumHeight(30)
-        self.hlyPagos.addWidget(self.btnAgregar)
-        self.btnQuitar = PushButton("Quitar", self)
-        self.btnQuitar.setObjectName("btnQuitar")
-        self.btnQuitar.setMinimumHeight(30)
-        self.hlyPagos.addWidget(self.btnQuitar)
         layout.addLayout(self.hlyPagos)
 
         spacer = QSpacerItem(20, 10, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
@@ -241,10 +202,6 @@ class VentanaCobro(QDialog, VentanaBase):
         return self.ui.cmbMetodo.currentData()
 
     @property
-    def metodo_parcial(self) -> str:
-        return self.ui.cmbMedioParcial.currentData()
-
-    @property
     def monto(self) -> float:
         return self.ui.spnMonto.value()
 
@@ -254,7 +211,7 @@ class VentanaCobro(QDialog, VentanaBase):
 
     @property
     def cliente(self) -> str:
-        if self._medio_activo() != METODO_FIADO:
+        if self.metodo != METODO_FIADO:
             return ""
         codigo = self.ui.cmbCliente.currentData()
         return str(codigo or "").strip()
@@ -265,33 +222,23 @@ class VentanaCobro(QDialog, VentanaBase):
 
     @property
     def pagos(self) -> tuple[PagoVenta, ...]:
-        return tuple(self._pagos)
+        return ()
 
     @property
     def cliente_fiado(self) -> str:
-        return self._cliente_fiado
-
-    @property
-    def pendiente(self) -> float:
-        return round(self.total_cobrar - sum(
-            pago.importe for pago in self._pagos), 2)
+        return self.cliente if self.metodo == METODO_FIADO else ""
 
     @property
     def vuelto(self) -> float:
-        return float(diferencia_montos(self.monto, self.pendiente))
+        return float(diferencia_montos(self.monto, self.total_cobrar))
 
     @property
     def faltante(self) -> float:
-        return max(0.0, float(diferencia_montos(self.pendiente, self.monto)))
+        return max(0.0, float(diferencia_montos(self.total_cobrar, self.monto)))
 
     @property
     def resultado(self) -> tuple[str, float, str, str]:
         return self.metodo, self.monto, self.datos, self.cliente
-
-    def _medio_activo(self) -> str:
-        if self.metodo == METODO_MIXTO:
-            return self.metodo_parcial
-        return self.metodo
 
     def _ampliar_spinbox(self, monto: float) -> None:
         if not math.isfinite(monto):
@@ -325,19 +272,13 @@ class VentanaCobro(QDialog, VentanaBase):
         self.ui.lblDetalle.setVisible(True)
 
     def actualizar(self) -> None:
-        mixto = self.metodo == METODO_MIXTO
-        activo = self._medio_activo()
-        es_fiado = activo == METODO_FIADO
-        efectivo = activo == METODO_EFECTIVO
+        es_fiado = self.metodo == METODO_FIADO
+        efectivo = self.metodo == METODO_EFECTIVO
         self._mostrar_detalle()
         if not efectivo:
-            self._ampliar_spinbox(self.pendiente)
-            self.ui.spnMonto.setValue(self.pendiente)
+            self._ampliar_spinbox(self.total_cobrar)
+            self.ui.spnMonto.setValue(self.total_cobrar)
         self.ui.spnMonto.setEnabled(efectivo)
-        self.ui.lblMedioParcial.setVisible(mixto)
-        self.ui.cmbMedioParcial.setVisible(mixto)
-        self.ui.btnAgregar.setVisible(mixto)
-        self.ui.btnQuitar.setVisible(mixto)
         self.ui.lblCliente.setVisible(es_fiado)
         self.ui.cmbCliente.setVisible(es_fiado)
         self.ui.lblSaldo.setVisible(es_fiado)
@@ -354,9 +295,7 @@ class VentanaCobro(QDialog, VentanaBase):
             self.ui.lblVuelto.mostrar(f"Vuelto: {formatear_dinero(vuelto)}")
             self.ui.lblVuelto.setStyleSheet(f"color: {VERDE_TEXTO};")
 
-        self._mostrar_pagos()
-
-        texto, pedir = medio_pago.pedir_datos(activo)
+        texto, pedir = medio_pago.pedir_datos(self.metodo)
         self.ui.lblDatos.setText(texto)
         self.ui.lblDatos.setVisible(pedir)
         self.ui.txtDatos.setVisible(pedir)
@@ -364,28 +303,7 @@ class VentanaCobro(QDialog, VentanaBase):
             self.ui.txtDatos.clear()
 
     def _elegir_metodo(self) -> None:
-        if self._pagos and self.metodo != METODO_MIXTO:
-            self.mostrar_advertencia(
-                "Pago mixto",
-                "Ya registraste pagos parciales: quedás en Pago mixto. "
-                "Si querés cobrar con un único medio, quitá los parciales.")
-            self.ui.cmbMetodo.setCurrentIndex(self.ui.cmbMetodo.findData(METODO_MIXTO))
-            return
         self.actualizar()
-
-    def _mostrar_pagos(self) -> None:
-        pagos = self._pagos
-        self.ui.btnQuitar.setEnabled(bool(pagos))
-        self.ui.lblPagos.setVisible(bool(pagos) and self.metodo == METODO_MIXTO)
-        if not pagos:
-            return
-        desglose = " + ".join(
-            f"{descripcion_de(pago.medio, pago.datos)} "
-            f"{formatear_dinero(pago.importe)}" for pago in pagos)
-        falta = (" · completo" if self.pendiente == 0
-                 else f" · falta {formatear_dinero(self.pendiente)}")
-        self.ui.lblPagos.setText(f"Sumados: {desglose}{falta}")
-        self.ui.lblPagos.setStyleSheet(f"color: {COLOR_DETALLE};")
 
     def _confirmar_medios(self, medio: str, importe: float) -> bool:
         if medio == METODO_TRANSFERENCIA:
@@ -405,70 +323,12 @@ class VentanaCobro(QDialog, VentanaBase):
         if self._fiado is None or not self.cliente:
             self.mostrar_advertencia("Fiado", "Elegí el cliente para la venta fiada.")
             return False
-        if any(pago.medio == METODO_FIADO for pago in self._pagos):
-            self.mostrar_advertencia(
-                "Fiado", "Solo se admite un pago fiado por venta.")
-            return False
         try:
             self._fiado.validar_cargo(self.cliente, importe)
         except ErrorValidacion as error:
             self.mostrar_advertencia("Fiado", str(error))
             return False
         return True
-
-    def _preparar_pago(self, pendiente: float, completa: bool) -> PagoVenta | None:
-        medio = self._medio_activo()
-        efectivo = medio == METODO_EFECTIVO
-        monto = round(self.monto, 2)
-        if efectivo:
-            if monto < 0.01:
-                self.mostrar_advertencia(
-                    "Monto en cero", "El monto recibido tiene que ser mayor a cero.")
-                return None
-            if completa and monto < pendiente:
-                self.mostrar_advertencia(
-                    "Cobro",
-                    f"El monto recibido ({formatear_dinero(monto)}) es menor que lo "
-                    f"que falta cobrar ({formatear_dinero(pendiente)}).\n\n"
-                    f"Faltan {formatear_dinero(round(pendiente - monto, 2))}.\n\n"
-                    "La venta no se cobró: corregí el monto recibido y volvé a cobrar.")
-                return None
-            importe = min(monto, pendiente)
-        else:
-            if medio == METODO_FIADO:
-                if not self._validar_fiado(pendiente):
-                    return None
-            elif medio in (METODO_TRANSFERENCIA, METODO_MP):
-                if not self._confirmar_medios(medio, pendiente):
-                    return None
-            importe = pendiente
-        return PagoVenta(
-            medio=medio, importe=importe, datos=self.datos,
-            recibido=monto if efectivo else importe)
-
-    def agregar_pago(self) -> None:
-        pendiente = self.pendiente
-        if pendiente <= 0:
-            return
-        pago = self._preparar_pago(pendiente, completa=False)
-        if pago is None:
-            return
-        self._paginar(pago)
-
-    def quitar_pago(self) -> None:
-        if not self._pagos:
-            return
-        ultimo = self._pagos.pop()
-        if ultimo.medio == METODO_FIADO:
-            self._cliente_fiado = ""
-        self.actualizar()
-
-    def _paginar(self, pago: PagoVenta) -> None:
-        if pago.medio == METODO_FIADO:
-            self._cliente_fiado = self.cliente
-        self._pagos.append(pago)
-        self.ui.txtDatos.clear()
-        self.actualizar()
 
     def _mostrar_saldo(self) -> None:
         if self._fiado is None or not self.cliente:
@@ -478,36 +338,19 @@ class VentanaCobro(QDialog, VentanaBase):
         self.ui.lblSaldo.setText(f"Deuda actual: {formatear_dinero(deuda)}")
 
     def aceptar(self) -> None:
-        pendiente = self.pendiente
-        if self.metodo == METODO_MIXTO and not self._pagos:
-            self.mostrar_advertencia(
-                "Pago mixto", "Registrá al menos un pago parcial.")
+        metodo = self.metodo
+        if metodo == METODO_EFECTIVO:
+            if self.monto < self.total_cobrar:
+                self.mostrar_advertencia(
+                    "Cobro",
+                    f"El monto recibido ({formatear_dinero(self.monto)}) es menor que el total "
+                    f"a cobrar ({formatear_dinero(self.total_cobrar)}).\n\n"
+                    f"Faltan {formatear_dinero(self.faltante)}.\n\n"
+                    "La venta no se cobró: corregí el monto recibido y volvé a cobrar.")
+                return
+        elif metodo == METODO_FIADO:
+            if not self._validar_fiado(self.total_cobrar):
+                return
+        elif not self._confirmar_medios(metodo, self.total_cobrar):
             return
-        if self._pagos:
-            if pendiente == 0:
-                self.accept()
-                return
-            pago = self._preparar_pago(pendiente, completa=True)
-            if pago is None:
-                return
-            self._paginar(pago)
-            self.accept()
-            return
-        if self.metodo == METODO_EFECTIVO and self.monto < self.total_cobrar:
-            self.mostrar_advertencia(
-                "Cobro",
-                f"El monto recibido ({formatear_dinero(self.monto)}) es menor que el total "
-                f"a cobrar ({formatear_dinero(self.total_cobrar)}).\n\n"
-                f"Faltan {formatear_dinero(self.faltante)}.\n\n"
-                "La venta no se cobró: corregí el monto recibido y volvé a cobrar.")
-            return
-        if self.metodo == METODO_FIADO:
-            if self._fiado is None or not self.cliente:
-                self.mostrar_advertencia("Fiado", "Elegí el cliente para la venta fiada.")
-                return
-            try:
-                self._fiado.validar_cargo(self.cliente, self.total_cobrar)
-            except ErrorValidacion as error:
-                self.mostrar_advertencia("Fiado", str(error))
-                return
         self.accept()

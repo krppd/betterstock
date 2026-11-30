@@ -19,6 +19,7 @@ from repositories.movimiento_repositorio import MovimientoRepositorio
 from repositories.producto_repositorio import ProductoRepositorio
 from repositories.venta_repositorio import VentaRepositorio
 from services.backup import ServicioBackup
+from services.medios_edicion import MEDIOS_DE_LA_EDICION
 from services.cierre_caja import ServicioCierre
 from services.estadisticas_ventas import EstadisticasVentas
 from services.gestor_fiado import GestorFiado
@@ -275,6 +276,8 @@ def test_el_cobro_con_mercadopago_cobra_el_total_entero(aplicacion, tmp_path):
 
 
 def test_el_cobro_con_datos_de_tarjeta_cobra_el_total_entero(aplicacion, tmp_path):
+    if METODO_DEBITO not in MEDIOS_DE_LA_EDICION:
+        pytest.skip("el cobro con tarjeta no está en esta edición")
     stock = armar_stock(tmp_path)
     ventas, _ = venta_enorme(tmp_path, stock)
 

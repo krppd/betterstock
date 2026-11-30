@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from PyQt6.QtWidgets import QApplication, QDialog
+from PyQt6.QtWidgets import QApplication
 
 from models.producto import Producto
 from repositories.importacion_repositorio import ImportacionRepositorio
@@ -14,7 +14,6 @@ from services.importador.csv_importador import ImportadorCSV
 from services.importador.deteccion import (
     coincidir_columnas,
     detectar_codificacion,
-    detectar_delimitador,
     normalizar,
     parsear_precio,
 )
@@ -30,8 +29,7 @@ from services.importador.modelo import (
 )
 from services.importador.secciones import detectar_secciones
 from services.importador.servicio import ServicioImportacion
-from services.planes import PLAN_GRATIS
-from views.importador_productos import AvisoPlanGratis, ImportadorProductos
+from views.importador_productos import ImportadorProductos
 
 
 @pytest.fixture(scope="session")
@@ -523,18 +521,16 @@ def test_deshacer_sin_importaciones_no_hace_nada(servicio):
     assert servicio.deshacer() is False
 
 
-def test_el_plan_gratis_no_limita_las_importaciones(tmp_path, servicio):
-    ruta = _csv(tmp_path, ["Codigo;Nombre", "A1;Gaseosa"])
-    opciones = _opciones({"codigo": 0, "nombre": 1})
-
-    assert servicio.limite_alcanzado() is False
-    servicio.importar(ruta, opciones)
-    assert servicio.limite_alcanzado() is False
-    assert PLAN_GRATIS["limites"]["importaciones"] is None
+def test_las_importaciones_no_tienen_tope(tmp_path, servicio):
+    assert not hasattr(servicio, "limite_alcanzado")
+    for _ in range(3):
+        ruta = _csv(tmp_path, ["Codigo;Nombre", "A1;Gaseosa"])
+        opciones = _opciones({"codigo": 0, "nombre": 1})
+        servicio.importar(ruta, opciones)
 
 
-def test_el_plan_gratis_recorta_las_filas_nuevas_sobre_el_limite(tmp_path, servicio, base):
-    for numero in range(PLAN_GRATIS["limites"]["productos"]):
+def test_la_importacion_no_recorta_productos_por_ningun_tope(tmp_path, servicio, base):
+    for numero in range(50):
         _guardar(base, f"P{numero:03d}", f"Producto {numero}")
     _guardar(base, "A1", "Existente")
     ruta = _csv(tmp_path, [
@@ -547,12 +543,12 @@ def test_el_plan_gratis_recorta_las_filas_nuevas_sobre_el_limite(tmp_path, servi
 
     resultado = servicio.importar(ruta, _opciones({"codigo": 0, "nombre": 1}))
 
-    assert resultado.creados == 0
-    assert resultado.recortados == 3
-    assert any("quedaron fuera" in aviso for aviso in resultado.avisos)
+    assert resultado.creados == 3
+    assert resultado.recortados == 0
+    assert not any("quedaron fuera" in aviso for aviso in resultado.avisos)
     repositorio = ProductoRepositorio(base)
-    assert repositorio.buscar("N1") is None
-    assert repositorio.buscar("N3") is None
+    assert repositorio.buscar("N1") is not None
+    assert repositorio.buscar("N3") is not None
     assert repositorio.buscar("A1").nombre == "Actualizada"
 
 

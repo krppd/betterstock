@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PyQt6.QtCore import QUrl
-from PyQt6.QtGui import QBrush, QColor, QDesktopServices
+from PyQt6.QtGui import QBrush, QColor
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -48,7 +47,6 @@ from services.importador.modelo import (
     ResultadoImportacion,
 )
 from services.importador.servicio import ServicioImportacion
-from services.plan_motor import CONTACTO, limite, plan_actual
 from ui.fluent import CLARO, OSCURO, color
 from utils.formato import formatear_dinero
 
@@ -136,9 +134,6 @@ class ImportadorProductos(QDialog):
         self._actualizar_botones()
 
     def exec(self) -> int:
-        if self._servicio.limite_alcanzado():
-            AvisoPlanGratis(self).exec()
-            return QDialog.DialogCode.Rejected
         return super().exec()
 
     def cargar_archivo(self, ruta: str | Path) -> None:
@@ -652,55 +647,3 @@ class ImportadorProductos(QDialog):
         caja.yesButton.setText("Sí")
         caja.cancelButton.setText("No")
         return bool(caja.exec())
-
-
-class AvisoPlanGratis(QDialog):
-    """Avisa que el plan Gratis ya consumió las importaciones permitidas."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Plan Gratis")
-        self.setObjectName("dlgAvisoPlanGratis")
-        self.setMinimumWidth(460)
-
-        maximo = limite("importaciones")
-        titulo = plan_actual().get("titulo", "Gratis")
-        permisos = f"{maximo} importación" if maximo is not None else "importaciones sin límite"
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(12)
-
-        layout.addWidget(SubtitleLabel("Llegaste al límite del plan Gratis", self))
-
-        texto = BodyLabel(
-            f"El plan {titulo} permite {permisos} de "
-            "listas de productos, y ya la usaste.\n\n"
-            "Las importaciones ilimitadas, con historial y deshacer, son del plan "
-            "Mensual.\n\n"
-            "Escribinos y lo activamos en el momento.",
-            self,
-        )
-        texto.setWordWrap(True)
-        _envuelto(texto, ANCHO_AVISO)
-        layout.addWidget(texto)
-
-        botones = QHBoxLayout()
-        botones.setSpacing(8)
-        self.btnCorreo = PushButton(f"Escribir a {CONTACTO}", self)
-        self.btnCorreo.setObjectName("btnCorreo")
-        self.btnCerrar = PrimaryPushButton("Entendido", self)
-        self.btnCerrar.setObjectName("btnCerrar")
-        self.btnCerrar.setDefault(True)
-        self.btnCorreo.clicked.connect(self._escribir)
-        self.btnCerrar.clicked.connect(self.accept)
-        botones.addWidget(self.btnCorreo)
-        botones.addStretch(1)
-        botones.addWidget(self.btnCerrar)
-        layout.addLayout(botones)
-
-    def _escribir(self) -> None:
-        QDesktopServices.openUrl(QUrl(
-            f"mailto:{CONTACTO}"
-            "?subject=Plan%20Mensual%20-%20importaciones%20de%20listas"
-        ))

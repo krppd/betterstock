@@ -632,12 +632,13 @@ class WorkerCargaDashboard(QRunnable):
             mes, anio = (hoy.month - 1 or 12, hoy.year - 1 if hoy.month == 1 else hoy.year)
             desde, hasta = EstadisticasVentas.del_mes(anio, mes)
             dias_atras = (hasta - desde).days + 1
-        elif self.periodo == "30d":
+        else:
             desde, hasta = EstadisticasVentas.ultimos_dias(30, hoy)
             dias_atras = 30
-        else:
-            desde, hasta = EstadisticasVentas.ultimos_dias(365, hoy)
-            dias_atras = 365
+
+        if (hasta - desde).days + 1 > 30:
+            desde = hasta - timedelta(days=29)
+            dias_atras = 30
 
         total_ventas = 0.0
         cant_pedidos = 0
@@ -665,54 +666,16 @@ class WorkerCargaDashboard(QRunnable):
         puntos_grafico: list[tuple[str, float]] = []
         if self._estadisticas:
             try:
-                if self.periodo == "12m":
-                    meses_abr = ["", "Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
-                    anio_cur, mes_cur = hoy.year, hoy.month
-                    m_ini = mes_cur - 11
-                    a_ini = anio_cur
-                    while m_ini <= 0:
-                        m_ini += 12
-                        a_ini -= 1
-                    inicio = date(a_ini, m_ini, 1)
-
-                    por_mes: dict[tuple[int, int], float] = {}
-                    for dia, total in self._estadisticas.total_por_dia(inicio, hoy):
-                        clave = (dia.year, dia.month)
-                        por_mes[clave] = por_mes.get(clave, 0.0) + float(total)
-
-                    puntos_mes: list[tuple[str, float]] = []
-                    for offset in range(11, -1, -1):
-                        m = mes_cur - offset
-                        a = anio_cur
-                        while m <= 0:
-                            m += 12
-                            a -= 1
-                        tag = f"{meses_abr[m]} '{str(a)[2:]}" if anio_cur != a else meses_abr[m]
-                        puntos_mes.append((tag, float(por_mes.get((a, m), 0.0))))
-                    puntos_grafico = puntos_mes
-                else:
-                    totales_dia = self._estadisticas.total_por_dia(desde, hasta)
-                    for dia, total in totales_dia:
-                        puntos_grafico.append((dia.strftime("%d/%m"), float(total)))
+                totales_dia = self._estadisticas.total_por_dia(desde, hasta)
+                for dia, total in totales_dia:
+                    puntos_grafico.append((dia.strftime("%d/%m"), float(total)))
             except Exception:
                 pass
 
         if not puntos_grafico:
-            if self.periodo == "12m":
-                meses_abr = ["", "Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
-                anio_cur, mes_cur = hoy.year, hoy.month
-                for offset in range(11, -1, -1):
-                    m = mes_cur - offset
-                    a = anio_cur
-                    while m <= 0:
-                        m += 12
-                        a -= 1
-                    tag = f"{meses_abr[m]} '{str(a)[2:]}" if anio_cur != a else meses_abr[m]
-                    puntos_grafico.append((tag, 0.0))
-            else:
-                for i in range(min(7, dias_atras)):
-                    d = hoy - timedelta(days=(min(7, dias_atras) - 1 - i))
-                    puntos_grafico.append((d.strftime("%d/%m"), 0.0))
+            for i in range(min(7, dias_atras)):
+                d = hoy - timedelta(days=(min(7, dias_atras) - 1 - i))
+                puntos_grafico.append((d.strftime("%d/%m"), 0.0))
 
         filas_ventas: list[dict[str, Any]] = []
         if self._estadisticas:
@@ -904,7 +867,6 @@ class DashboardPrincipalWidget(QWidget):
             ("mes_actual", "Mes actual"),
             ("mes_anterior", "Mes anterior"),
             ("30d", "Últimos 30 días"),
-            ("12m", "Últimos 12 meses"),
         ])
         self.pill_rango.seleccionar("30d")
         self.pill_rango.cambio_seleccion.connect(self._al_cambiar_periodo)
@@ -914,7 +876,7 @@ class DashboardPrincipalWidget(QWidget):
         col_header.addLayout(fila_pill)
 
         self.lbl_nota_plan = CaptionLabel(
-            "Gratis: 12 meses de estadísticas. Con el plan Mensual ves todo el historial.", self)
+            "Estadísticas de los últimos 30 días.", self)
         col_header.addWidget(self.lbl_nota_plan)
 
         layout_cont.addLayout(col_header)
