@@ -40,7 +40,6 @@ from services.turnos import ServicioTurnos
 from ui.estilos import TAMANO_SMALL, escala, fuente
 from ui.fluent import CLARO, OSCURO, color
 from ui.widgets.boton_rodante import BotonRodante
-from ui.widgets.notificacion import Notificacion
 from utils.formato import diferencia as diferencia_montos
 from utils.formato import formatear_dinero
 from views.dialogo_anulacion import DialogoAnulacion
@@ -761,15 +760,23 @@ class VentanaCaja(QWidget, VentanaBase):
     def _avisar_backup(self) -> None:
         backup = self._servicio.ultimo_backup
         if backup is None:
-            Notificacion(self).mostrar(
-                "Copia de seguridad",
-                "El cierre se guardó, pero no se pudo generar la copia de seguridad de la base.",
+            self.avisar(
+                "El cierre se guardó, pero no se pudo generar la copia de "
+                "seguridad de la base.",
+                titulo="Copia de seguridad",
+                tipo="error",
+                key="backup",
+                duracion=8000,
+                origen=self.ui.btnCerrarCaja,
             )
             return
         total = self._servicio.total_backups()
-        Notificacion(self).mostrar(
-            "Copia de seguridad",
+        self.avisar(
             f"Copia guardada: {backup.name}. Hay {total} copia(s) guardada(s).",
+            titulo="Copia de seguridad",
+            tipo="success",
+            key="backup",
+            origen=self.ui.btnCerrarCaja,
         )
 
     def _confirmar_diferencia(self, declarado: float, esperado: float) -> bool:

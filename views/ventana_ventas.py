@@ -46,7 +46,6 @@ from ui.estilos import (
 )
 from ui.tema import medida
 from ui.widgets.etiqueta_rodante import EtiquetaRodante
-from ui.widgets.notificacion import Notificacion
 from ui.widgets.trabajo_impresion import TrabajoImpresion
 from utils.formato import formatear_cantidad, formatear_dinero
 from views.dialogo_comodin import DialogoComodin
@@ -226,7 +225,6 @@ class VentanaVentas(QWidget, VentanaBase):
         self._avisados_texto_ambiguo: set[str] = set()
         self._trabajos: list[TrabajoImpresion] = []
         self._iniciar_interfaz()
-        self._aviso_texto_ambiguo = Notificacion(self)
         self.estirar_columnas(self.ui.tblVentas)
         self.setMinimumSize(700, 420)
 
@@ -369,10 +367,13 @@ class VentanaVentas(QWidget, VentanaBase):
         if not item.texto_ambiguo or item.codigo in self._avisados_texto_ambiguo:
             return
         self._avisados_texto_ambiguo.add(item.codigo)
-        self._aviso_texto_ambiguo.mostrar(
-            "Nombre con separadores",
+        self.avisar(
             f"«{item.nombre}» tiene ';' o '|' en el nombre. Se guarda igual en la "
             "venta, pero conviene renombrarlo en el catálogo.",
+            titulo="Nombre con separadores",
+            tipo="warning",
+            key=f"ambiguo-{item.codigo}",
+            duracion=6000,
         )
 
     def agregar_comodin(self) -> None:

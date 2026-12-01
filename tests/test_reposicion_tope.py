@@ -8,8 +8,8 @@ from repositories.categoria_repositorio import CategoriaRepositorio
 from repositories.movimiento_repositorio import MovimientoRepositorio
 from repositories.producto_repositorio import ProductoRepositorio
 from services.gestor_stock import GestorStock
-from ui.widgets.notificacion import Notificacion
 from views.formulario_producto import FormularioProducto
+from views.ventana_base import VentanaBase
 from views.ventana_productos import VentanaProductos
 
 LIMITE_PRODUCTOS = 50
@@ -49,8 +49,8 @@ def _reponer(ventana, monkeypatch, cantidad: float) -> list[tuple[str, str]]:
         lambda *a, **k: (cantidad, True))
     avisos: list[tuple[str, str]] = []
     monkeypatch.setattr(
-        Notificacion, "mostrar",
-        lambda _self, titulo, mensaje: avisos.append((titulo, mensaje)))
+        VentanaBase, "avisar",
+        lambda _self, mensaje="", *, titulo=None, **_kw: avisos.append((titulo or "", mensaje)))
     ventana.ui.tblProductos.selectRow(0)
     ventana.reponer_stock()
     return avisos

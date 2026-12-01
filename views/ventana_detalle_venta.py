@@ -23,7 +23,6 @@ from services.gestor_anulaciones import (
     servicio_actual,
 )
 from ui.estilos import escala
-from ui.widgets.notificacion import Notificacion
 from utils.formato import formatear_cantidad, formatear_dinero
 from views.dialogo_anulacion import DialogoAnulacion
 from views.dialogo_devolucion import DialogoDevolucion
@@ -324,9 +323,14 @@ class VentanaDetalleVenta(QDialog, VentanaBase):
                 f"y su stock no volvió: {', '.join(faltantes)}.")
         self.modificado = True
         supervisor = f" (supervisor: {etiqueta})" if etiqueta else ""
-        Notificacion(self).mostrar(
-            "Venta anulada",
-            f"Motivo: {motivo}{supervisor}")
+        self.avisar(
+            f"Motivo: {motivo}{supervisor}",
+            titulo="Venta anulada",
+            tipo="warning",
+            key=f"venta-anulada-{self._venta.identificador}",
+            duracion=6000,
+            origen=self.ui.btnAnular,
+        )
 
     def _actualizar_boton_devolucion(self) -> None:
         boton = self.ui.btnDevolucion
@@ -367,7 +371,10 @@ class VentanaDetalleVenta(QDialog, VentanaBase):
             self.mostrar_advertencia("Devolución parcial", str(error))
             return
         self.modificado = True
-        Notificacion(self).mostrar(
-            "Devolución parcial registrada",
+        self.avisar(
             f"Se devolvieron {formatear_dinero(dev.total)} en mercadería.",
+            titulo="Devolución parcial registrada",
+            tipo="success",
+            key=f"devolucion-{self._venta.identificador}",
+            origen=self.ui.btnDevolucion,
         )

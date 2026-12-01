@@ -21,7 +21,6 @@ from services.gestor_stock import GestorStock
 from services.importador.servicio import ServicioImportacion
 from ui.estilos import ROJO_TEXTO, escala
 from ui.generated.productos_ui import Ui_Form as Ui_ProductosForm
-from ui.widgets.notificacion import Notificacion
 from utils.formato import formatear_cantidad, formatear_dinero
 
 
@@ -199,7 +198,10 @@ class VentanaProductos(QWidget, VentanaBase):
     def abrir_formulario(self) -> None:
         if not self._puede_editar():
             return
-        self._mostrar_formulario(FormularioProducto(self._gestor_stock))
+        self._mostrar_formulario(
+            FormularioProducto(self._gestor_stock),
+            origen=self.ui.btnNuevo,
+        )
 
     def agregar_categoria(self) -> None:
         """Abre el alta de una categoría, que después aparece en el formulario de producto."""
@@ -246,7 +248,8 @@ class VentanaProductos(QWidget, VentanaBase):
         nombre = producto.nombre if producto is not None else codigo
         texto_unidad = unidad or "unidades"
         aviso = (f"Se repuso {formatear_cantidad(cantidad)} {texto_unidad} de {nombre}.")
-        Notificacion(self).mostrar("Stock repuesto", aviso)
+        self.avisar(aviso, titulo="Stock repuesto", tipo="success",
+                    key=f"stock-repuesto-{codigo}", origen=self.btnReponer)
 
     def editar_producto(self) -> None:
         if not self._puede_editar():
@@ -256,7 +259,7 @@ class VentanaProductos(QWidget, VentanaBase):
             return
         producto = self._gestor_stock.buscar_producto(codigo)
         if producto is not None:
-            self._editar(producto)
+            self._editar(producto, origen=self.ui.btnEditar)
 
     def eliminar_producto(self) -> None:
         if not self._puede_editar():
@@ -298,11 +301,14 @@ class VentanaProductos(QWidget, VentanaBase):
             solo_lectura=not self._admin,
         ).exec()
 
-    def _editar(self, producto: Producto) -> bool:
+    def _editar(self, producto: Producto, origen: QWidget | None = None) -> bool:
         """Abre el formulario de edición de ``producto``. Devuelve ``True`` si se guardó."""
         if not self._puede_editar():
             return False
-        return self._mostrar_formulario(FormularioProducto(self._gestor_stock, producto))
+        return self._mostrar_formulario(
+            FormularioProducto(self._gestor_stock, producto),
+            origen=origen,
+        )
 
     def _eliminar(self, codigo: str, nombre: str) -> bool:
         """Elimina el producto, previa confirmación. Devuelve ``True`` si se eliminó."""
@@ -321,10 +327,17 @@ class VentanaProductos(QWidget, VentanaBase):
             return None
         return self.ui.tblProductos.item(seleccion[0].row(), 0).text()
 
-    def _mostrar_formulario(self, formulario: FormularioProducto) -> bool:
+    def _mostrar_formulario(
+        self,
+        formulario: FormularioProducto,
+        *,
+        origen: QWidget | None = None,
+    ) -> bool:
         self.formulario = formulario
         if formulario.exec() == QDialog.DialogCode.Accepted:
             self.cargar_datos()
-            Notificacion(self).mostrar("Producto guardado", "Los cambios se guardaron correctamente.")
+            self.avisar("Los cambios se guardaron correctamente.",
+                        titulo="Producto guardado", tipo="success",
+                        origen=origen)
             return True
         return False

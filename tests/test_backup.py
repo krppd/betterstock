@@ -13,7 +13,6 @@ from repositories.venta_repositorio import VentaRepositorio
 from services.backup import ErrorBackup, ServicioBackup, tamano_legible
 from services.cierre_caja import ServicioCierre
 from services.estadisticas_ventas import EstadisticasVentas
-from ui.widgets.notificacion import Notificacion
 from views.ventana_base import VentanaBase
 from views.ventana_cierre import VentanaCierre
 from views.ventana_configuracion import VentanaConfiguracion
@@ -213,7 +212,9 @@ def test_ventana_cierre_avisa_la_copia_sin_modal(tmp_path, aplicacion, monkeypat
     avisos = []
     monkeypatch.setattr(VentanaBase, "mostrar_informacion", lambda *a: None)
     monkeypatch.setattr(VentanaBase, "confirmar", lambda *a: True)
-    monkeypatch.setattr(Notificacion, "mostrar", lambda _self, titulo, texto: avisos.append((titulo, texto)))
+    monkeypatch.setattr(
+        VentanaBase, "avisar",
+        lambda _self, mensaje="", *, titulo=None, **_kw: avisos.append((titulo or "", mensaje)))
 
     ventana.cerrar_caja()
 
