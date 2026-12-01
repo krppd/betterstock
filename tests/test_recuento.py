@@ -13,7 +13,7 @@ from repositories.producto_repositorio import ProductoRepositorio
 from services.excepciones import ErrorValidacion
 from services.gestor_stock import GestorStock
 from services.recuento import ServicioRecuento, motivo_recuento
-from ui.widgets.notificacion import Notificacion
+from views.ventana_base import VentanaBase
 from views.ventana_recuento import VentanaRecuento
 from views.ventana_movimientos import VentanaMovimientos
 
@@ -188,8 +188,8 @@ def test_la_ventana_aplica_y_refresca(
         lambda titulo, pregunta: confirmaciones.append((titulo, pregunta)) or True)
     avisos: list[tuple[str, str]] = []
     monkeypatch.setattr(
-        Notificacion, "mostrar",
-        lambda _self, titulo, mensaje: avisos.append((titulo, mensaje)))
+        VentanaBase, "avisar",
+        lambda _self, mensaje="", *, titulo=None, **_kw: avisos.append((titulo or "", mensaje)))
 
     ventana.aplicar_recuento()
 

@@ -162,3 +162,21 @@ def test_ver_mas_del_dashboard_muestra_mas_funciones(principal, monkeypatch) -> 
     assert all(titulo == "Más funciones" for titulo, _ in avisos)
     assert "sitio web oficial" in avisos[0][1]
 
+
+
+def test_la_alerta_de_stock_usa_el_aviso_rico(principal) -> None:
+    from models.producto import Producto
+    from ui.widgets.toast import ContenidoAviso
+
+    principal._gestor_stock.guardar_producto(Producto(
+        codigo="9001", nombre="Yerba", precio_costo=10.0, precio_venta=20.0,
+        stock_actual=0, stock_minimo=5))
+    principal.verificar_alertas()
+
+    host = principal._host_avisos()
+    assert len(host.avisos) == 1
+    aviso = host.avisos[0]
+    assert aviso._titulo.text() == "Alerta de stock"
+    assert isinstance(aviso._contenido, ContenidoAviso)
+    assert host.cola.items[0].duracion == 0
+    assert host.cola.items[0].key == "stock"

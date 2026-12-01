@@ -48,7 +48,6 @@ from services.preferencias import (
     mostrar_reloj,
 )
 from ui.fluent import CLARO, OSCURO
-from ui.widgets.notificacion import Notificacion
 from ui.widgets.trabajo_impresion import TrabajoImpresion
 from views.dialogo_password import DialogoCambiarPassword
 from views.ventana_base import VentanaBase
@@ -524,10 +523,15 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         self.btnCopiarCodigo.setEnabled(True)
         self.btnImprimirCodigo.setEnabled(True)
         self.cargar_codigos()
-        Notificacion(self).mostrar(
-            "Código generado",
+        self.avisar(
             f"Código {codigo} para {modelo.etiqueta or 'el supervisor'}. "
-            "Copiá o imprimilo ahora: después no se vuelve a mostrar.")
+            "Copiá o imprimilo ahora: después no se vuelve a mostrar.",
+            titulo="Código generado",
+            tipo="success",
+            key="codigo-generado",
+            duracion=0,
+            origen=self.btnGenerarCodigo,
+        )
 
     def copiar_codigo(self) -> None:
         if not self._codigo_generado:
@@ -536,8 +540,13 @@ class VentanaConfiguracion(QDialog, VentanaBase):
                 "Generá un código primero: solo se copia el que acabás de generar.")
             return
         QApplication.clipboard().setText(self._codigo_generado)
-        Notificacion(self).mostrar(
-            "Código copiado", f"El código {self._codigo_generado} está en el portapapeles.")
+        self.avisar(
+            f"El código {self._codigo_generado} está en el portapapeles.",
+            titulo="Código copiado",
+            tipo="success",
+            key="codigo-copiado",
+            origen=self.btnCopiarCodigo,
+        )
 
     def imprimir_codigo(self) -> None:
         if not self._codigo_generado:
@@ -560,8 +569,13 @@ class VentanaConfiguracion(QDialog, VentanaBase):
                 f"No se pudo imprimir el código ({error}).\n\n"
                 "Podés copiarlo y pasarlo al supervisor de otra forma.")
             return
-        Notificacion(self).mostrar(
-            "Código impreso", f"Se imprimió el código {self._codigo_generado}.")
+        self.avisar(
+            f"Se imprimió el código {self._codigo_generado}.",
+            titulo="Código impreso",
+            tipo="success",
+            key="codigo-impreso",
+            origen=self.btnImprimirCodigo,
+        )
 
     def _cerrar_trabajo(self, trabajo: TrabajoImpresion) -> None:
         if trabajo in self._trabajos:
@@ -589,7 +603,9 @@ class VentanaConfiguracion(QDialog, VentanaBase):
             return
         self._anulaciones.revocar_codigo(codigo.identificador)
         self.cargar_codigos()
-        Notificacion(self).mostrar("Código revocado", "El código ya no sirve para anular ventas.")
+        self.avisar("El código ya no sirve para anular ventas.",
+                    titulo="Código revocado", tipo="success",
+                    key="codigo-revocado", origen=self.btnRevocarCodigo)
 
     def _refrescar_plan(self) -> None:
         self.lblPlan.setText("BetterStock — Edición Libre")
@@ -652,7 +668,9 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         texto = f"Copia guardada en {nueva}"
         if mensajes:
             texto += " · " + " · ".join(mensajes)
-        Notificacion(self).mostrar("Copia de seguridad", texto)
+        self.avisar(texto, titulo="Copia de seguridad",
+                    tipo="warning" if mensajes else "success", key="copia",
+                    origen=self.btnCopiarAhora)
 
     def restaurar(self) -> None:
         if self._permiso and self._permiso != Usuario.PERMISO_ADMIN:
@@ -672,9 +690,14 @@ class VentanaConfiguracion(QDialog, VentanaBase):
             self.mostrar_advertencia("Restaurar copia", str(error))
             return
         self.cargar_backups()
-        Notificacion(self).mostrar(
-            "Copia restaurada",
-            f"Se restauró {origen.name}. Reiniciá la aplicación para trabajar con los datos recuperados.",
+        self.avisar(
+            f"Se restauró {origen.name}. Reiniciá la aplicación para trabajar "
+            "con los datos recuperados.",
+            titulo="Copia restaurada",
+            tipo="success",
+            key="copia-restaurada",
+            duracion=8000,
+            origen=self.btnRestaurar,
         )
 
     def _seleccionar(self, ruta) -> None:

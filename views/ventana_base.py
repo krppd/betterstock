@@ -9,6 +9,8 @@ from PyQt6.QtWidgets import (QAbstractItemView, QFileDialog, QHeaderView, QMessa
 
 from config import OUTPUT_DIR
 from ui.estilos import TAMANO_SMALL, fuente
+from ui.widgets.toast import Fila, HostAvisos
+from ui.widgets.toast.cola import ICONO_AUTO
 
 NUMERO = re.compile(r"^[^0-9]*-?[0-9][0-9.,]*\s*%?$")
 
@@ -21,6 +23,49 @@ def es_numerico(texto: str) -> bool:
 
 
 class VentanaBase:
+    def avisar(
+        self,
+        mensaje: str = "",
+        *,
+        titulo: str | None = None,
+        tipo: str = "info",
+        duracion: int | None = None,
+        key: str | None = None,
+        filas: Sequence[Fila] | None = None,
+        intro: str = "",
+        closable: bool | None = None,
+        posicion: str | None = None,
+        origen: QWidget | None = None,
+        tint: dict[str, str] | None = None,
+        icono: str | None | object = ICONO_AUTO,
+        contenido: QWidget | None = None,
+    ) -> int:
+        return self._host_avisos().mostrar(
+            mensaje,
+            titulo=titulo,
+            tipo=tipo,
+            duracion=duracion,
+            key=key,
+            filas=filas,
+            intro=intro,
+            closable=closable,
+            posicion=posicion,
+            origen=origen,
+            tint=tint,
+            icono=icono,
+            contenido=contenido,
+        )
+
+    def _host_avisos(self) -> HostAvisos:
+        host = getattr(self, "_host_avisos_instancia", None)
+        if host is None:
+            host = HostAvisos(self._contenedor_avisos())
+            self._host_avisos_instancia = host
+        return host
+
+    def _contenedor_avisos(self) -> QWidget:
+        return self._como_widget()
+
     def mostrar_advertencia(self, titulo: str, mensaje: str) -> None:
         QMessageBox.warning(self._como_widget(), titulo, mensaje)
 

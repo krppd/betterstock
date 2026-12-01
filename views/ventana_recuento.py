@@ -28,7 +28,6 @@ from services.gestor_stock import GestorStock
 from services.recuento import ServicioRecuento
 from ui.estilos import TAMANO_SMALL, fuente
 from ui.fluent import color
-from ui.widgets.notificacion import Notificacion
 from utils.formato import es_cantidad, formatear_cantidad, redondear_cantidad
 from views.ventana_base import VentanaBase
 
@@ -293,7 +292,8 @@ class VentanaRecuento(QDialog, VentanaBase):
             "Se actualizó 1 producto."
             if cantidad == 1
             else f"Se actualizaron {cantidad} productos.")
-        Notificacion(self).mostrar("Recuento aplicado", mensaje)
+        self.avisar(mensaje, titulo="Recuento aplicado", tipo="success",
+                    key="recuento", origen=self.btnAplicar)
 
     def limpiar_conteos(self) -> None:
         self._conteos.clear()

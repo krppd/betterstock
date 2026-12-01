@@ -59,7 +59,7 @@ from ui.estilos import (
     fuente,
 )
 from ui.gestor_tema import obtener_gestor
-from ui.widgets.notificacion import Notificacion
+from ui.widgets.toast import Fila
 from utils.formato import formatear_cantidad
 from views.ventana_alertas import VentanaAlertas
 from views.ventana_base import VentanaBase
@@ -74,6 +74,7 @@ from views.ventana_reportes import VentanaReportes
 from views.ventana_ventas import VentanaVentas
 
 ANCHO_MINIMO_PARA_PANEL = 900
+TEXTO_ALERTA_STOCK = "Sin stock o en el mínimo:"
 
 
 class _BotonCompat(QPushButton):
@@ -165,7 +166,7 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         self._paginas.setAnimationEnabled(False)
         self._paginas_instanciadas: dict[str, QWidget] = {}
         self._indices: dict[str, int] = {}
-        self._aviso_stock: Notificacion | None = None
+        self._aviso_stock_id: int | None = None
 
         self.setWindowTitle("BetterStock")
         self.setWindowIcon(QIcon(str(RECURSOS_DIR / "logo_u.png")))
@@ -476,6 +477,10 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
     def permitir_cierre(self) -> None:
         self._cierre_controlado = True
 
+    def _contenedor_avisos(self) -> QWidget:
+        pagina = getattr(self, "stackedWidget", None)
+        return pagina if pagina is not None else self
+
     def _al_hacer_click_usuario(self) -> None:
         respuesta = QMessageBox.question(
             self, "Cerrar sesión",
@@ -486,39 +491,39 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
     def verificar_alertas(self) -> None:
         criticos = self._gestor_stock.productos_criticos()
         if not criticos:
-            if self._aviso_stock is not None:
-                self._aviso_stock.hide()
+            if self._aviso_stock_id is not None:
+                self._host_avisos().descartar(self._aviso_stock_id)
+                self._aviso_stock_id = None
             return
-        desplazamiento = 0
-        padre_notif = self.stackedWidget if hasattr(self, "stackedWidget") else self
-        if criticos:
-            if self._aviso_stock is None:
-                self._aviso_stock = Notificacion(padre_notif)
-            self._aviso_stock.mostrar(
-                "Alerta de stock",
-                self.armar_aviso_stock(
-                    criticos, self.MAXIMO_ALERTAS_EN_MENSAJE),
-                desplazamiento,
-            )
-            desplazamiento = self._aviso_stock.espacio_guardado()
-        elif self._aviso_stock is not None:
-            self._aviso_stock.hide()
+        self._aviso_stock_id = self.avisar(
+            "",
+            titulo="Alerta de stock",
+            tipo="warning",
+            key="stock",
+            duracion=0,
+            filas=self.armar_filas_stock(criticos, self.MAXIMO_ALERTAS_EN_MENSAJE),
+            intro=TEXTO_ALERTA_STOCK,
+        )
 
     @staticmethod
-    def armar_aviso_stock(criticos: list[Producto], maximo: int) -> str:
+    def armar_filas_stock(criticos: list[Producto], maximo: int) -> list[Fila]:
         ordenados = sorted(criticos, key=lambda p: (
             p.stock_actual > 0,
             p.stock_actual / p.stock_minimo if p.stock_minimo else 0,
             p.nombre.lower(),
         ))
-        lineas = [
-            f"• {p.nombre} (stock {formatear_cantidad(p.stock_actual)},"
-            f" mínimo {formatear_cantidad(p.stock_minimo)})"
+        filas = [
+            Fila(
+                p.nombre,
+                f"stock {formatear_cantidad(p.stock_actual)},"
+                f" mínimo {formatear_cantidad(p.stock_minimo)}",
+                p.stock_actual <= 0,
+            )
             for p in ordenados[:maximo]
         ]
         if len(ordenados) > maximo:
-            lineas.append(f"+{len(ordenados) - maximo} más")
-        return "Sin stock o en el mínimo:\n" + "\n".join(lineas)
+            filas.append(Fila(f"+{len(ordenados) - maximo} más"))
+        return filas
 
     def mostrar_inicio(self) -> None:
         self.switchTo(self._dashboard)
