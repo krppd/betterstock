@@ -8,5 +8,5 @@ PyQt6-Fluent-Widgets==1.11.3
 Pillow==13.0.0
 
 # Hash de contraseñas (SHA-256 es demasiado rápido y no frena la fuerza bruta)
-bcrypt==5.0.0
+bcrypt==5.1.0
 
