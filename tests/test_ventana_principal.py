@@ -301,3 +301,33 @@ def test_recuento_dispara_alerta_sin_cambiar_de_pagina(principal, monkeypatch):
     assert item.contenido._filas[0].badge == "stock 1, mínimo 1"
     assert principal._paginas.currentWidget() is productos
     recuento.deleteLater()
+
+
+def test_alerta_combina_el_limite_de_stock_y_el_espacio_tactil(principal, monkeypatch):
+    from models.producto import Producto
+    from ui.widgets.toast import contenido
+
+    monkeypatch.setattr(contenido, "escala_activa", lambda: 1.5)
+    productos = [Producto(codigo=str(i), nombre=f"Yerba {i:02}", stock_minimo=2)
+                 for i in range(20)]
+    monkeypatch.setattr(principal._gestor_stock, "productos_criticos", lambda: productos)
+    principal.verificar_alertas()
+    host = principal._host_avisos()
+    item, = host.cola.items
+
+    def comprobar_aviso(item, total, alto):
+        aviso = item.contenido
+        aviso.distribuir(360, alto)
+        visibles = sum(not r.isHidden() for r in aviso._renglones)
+        assert all(f.badge for f in aviso._filas)
+        assert not aviso._resumen.isHidden()
+        assert aviso._resumen.text() == f"+{total - visibles} más"
+        return visibles
+
+    assert comprobar_aviso(item, 20, 800) == principal.MAXIMO_ALERTAS_EN_MENSAJE
+    assert 0 < comprobar_aviso(item, 20, 200) < principal.MAXIMO_ALERTAS_EN_MENSAJE
+    productos.append(Producto(codigo="21", nombre="Zanahoria", stock_minimo=1))
+    principal.verificar_alertas()
+    nuevo, = host.cola.items
+    assert nuevo.id == item.id
+    comprobar_aviso(nuevo, 21, 200)

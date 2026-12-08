@@ -171,7 +171,7 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         self._paginas_instanciadas: dict[str, QWidget] = {}
         self._indices: dict[str, int] = {}
         self._aviso_stock_id: int | None = None
-        self._filas_stock: list[Fila] = []
+        self._estado_aviso_stock: tuple[list[Fila], int] | None = None
 
         self.setWindowTitle("BetterStock")
         self.setWindowIcon(QIcon(str(RECURSOS_DIR / "logo_u.png")))
@@ -511,16 +511,17 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
             if self._aviso_stock_id is not None:
                 self._host_avisos().descartar(self._aviso_stock_id)
                 self._aviso_stock_id = None
-            self._filas_stock = []
+            self._estado_aviso_stock = None
             return
-        filas = self.armar_filas_stock(criticos, self.MAXIMO_ALERTAS_EN_MENSAJE)
-        if filas == self._filas_stock:
+        filas = self.armar_filas_stock(criticos, self.MAXIMO_ALERTAS_EN_MENSAJE, incluir_resumen=False)
+        omitidas = len(criticos) - len(filas)
+        if (filas, omitidas) == self._estado_aviso_stock:
             return
-        contenido = ContenidoAviso(TEXTO_ALERTA_STOCK, filas)
+        contenido = ContenidoAviso(TEXTO_ALERTA_STOCK, filas, filas_omitidas=omitidas)
         boton = PushButton("Ver productos", contenido)
         boton.clicked.connect(self.abrir_productos)
         contenido.layout().addWidget(boton, alignment=Qt.AlignmentFlag.AlignLeft)
-        self._filas_stock = filas
+        self._estado_aviso_stock = (filas, omitidas)
         self._aviso_stock_id = self.avisar(
             "",
             titulo="Alerta de stock",
@@ -531,7 +532,7 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         )
 
     @staticmethod
-    def armar_filas_stock(criticos: list[Producto], maximo: int) -> list[Fila]:
+    def armar_filas_stock(criticos: list[Producto], maximo: int, *, incluir_resumen: bool = True) -> list[Fila]:
         ordenados = sorted(criticos, key=lambda p: (
             p.stock_actual > 0,
             p.stock_actual / p.stock_minimo if p.stock_minimo else 0,
@@ -546,7 +547,7 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
             )
             for p in ordenados[:maximo]
         ]
-        if len(ordenados) > maximo:
+        if incluir_resumen and len(ordenados) > maximo:
             filas.append(Fila(f"+{len(ordenados) - maximo} más"))
         return filas
 
