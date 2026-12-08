@@ -187,8 +187,14 @@ class ColaAvisos:
         limpio = ALIAS_TIPOS.get(limpio, limpio)
         tipo = limpio if limpio in TIPOS else limpio or "neutral"
 
-        pos_raw = datos.get("posicion", datos.get("position", self._config["position"]))
-        posicion = pos_raw if pos_raw in TOAST_POSITIONS else self._config["position"]
+        pos_raw = datos.get("posicion", datos.get("position"))
+        if pos_raw in TOAST_POSITIONS:
+            posicion = pos_raw
+        elif tipo == "success":
+            # Las confirmaciones van al centro; el resto de los avisos, a la derecha.
+            posicion = self._config["position"] if self._config["position"] in TOAST_POSITIONS else "top-center"
+        else:
+            posicion = "top-right"
 
         dur_raw = datos.get("duracion", datos.get("duration"))
         if dur_raw is None:
@@ -230,6 +236,7 @@ class ColaAvisos:
                     mensaje=mensaje,
                     titulo=titulo,
                     tipo=tipo,
+                    posicion=posicion,
                     icono=icono,
                     duracion=duracion,
                     tint=tint,

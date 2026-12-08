@@ -79,7 +79,9 @@ def test_descartar_quitar_descartar_todos_y_configure() -> None:
     uno = cola.show({"message": "uno"})
     dos = cola.show({"message": "dos"})
     assert cola.get(uno).closable is True
-    assert cola.get(uno).posicion == "bottom-center"
+    # Sin posición explícita, los avisos que no son success van a la derecha;
+    # la posición configurada es el ancla de las confirmaciones.
+    assert cola.get(uno).posicion == "top-right"
 
     cola.dismiss(uno)
     assert cola.get(uno).closing is True
@@ -89,6 +91,19 @@ def test_descartar_quitar_descartar_todos_y_configure() -> None:
 
     cola.dismissAll()
     assert cola.get(dos).closing is True
+
+def test_posicion_por_tipo_y_explicita_gana() -> None:
+    cola = ColaAvisos()
+    ok = cola.mostrar({"mensaje": "guardado", "tipo": "success"})
+    warn = cola.mostrar({"mensaje": "ojo", "tipo": "warning"})
+    err = cola.mostrar({"mensaje": "falló", "tipo": "error"})
+    manual = cola.mostrar(
+        {"mensaje": "manual", "tipo": "success", "posicion": "bottom-left"})
+
+    assert cola.obtener(ok).posicion == "top-center"
+    assert cola.obtener(warn).posicion == "top-right"
+    assert cola.obtener(err).posicion == "top-right"
+    assert cola.obtener(manual).posicion == "bottom-left"
 
 def test_suscribir_notifica_inmutable_y_desuscribir() -> None:
     cola = ColaAvisos()

@@ -58,7 +58,7 @@ def test_stack_colapsado_escala_real_y_visibilidad(host) -> None:
     host.mostrar("4", duracion=0)
     QTest.qWait(650)
 
-    items = host.itemsAt("top-center")
+    items = host.itemsAt("top-right")
     assert len(items) == 4
     avisos_orden = [host._avisos[it.id] for it in items]
 
@@ -86,23 +86,23 @@ def test_hover_expande_fan_out_y_collapse_delay_cierra(padre) -> None:
     av_viejo = host._avisos[id1]
     y_colapsado_viejo = av_viejo.y()
 
-    host.onPointerEnter("top-center", id3)
-    assert host.isExpanded("top-center") is True
+    host.onPointerEnter("top-right", id3)
+    assert host.isExpanded("top-right") is True
     QTest.qWait(220)
 
     assert av_viejo.y() > y_colapsado_viejo
     assert av_viejo.y() > av_medio.y() > av_nuevo.y()
     assert math.isclose(av_viejo._estado_transform["scale"], 1.0, abs_tol=1e-2)
 
-    host.onPointerLeave("top-center", id3)
+    host.onPointerLeave("top-right", id3)
     QTest.qWait(20)
-    host.onPointerEnter("top-center", id2)
+    host.onPointerEnter("top-right", id2)
     QTest.qWait(80)
-    assert host.isExpanded("top-center") is True
+    assert host.isExpanded("top-right") is True
 
-    host.onPointerLeave("top-center", id2)
+    host.onPointerLeave("top-right", id2)
     QTest.qWait(120)
-    assert host.isExpanded("top-center") is False
+    assert host.isExpanded("top-right") is False
 
     host.cerrar()
 
