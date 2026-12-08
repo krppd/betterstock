@@ -4,7 +4,7 @@ import math
 from typing import Any
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QIcon
+from PyQt6.QtGui import QFontMetrics, QIcon
 from PyQt6.QtWidgets import (
     QDialog,
     QFrame,
@@ -72,7 +72,6 @@ class VentanaCobro(QDialog, VentanaBase):
         for etiqueta, codigo in MEDIOS_DE_LA_EDICION:
             self.ui.cmbMetodo.addItem(etiqueta, codigo)
         self._cargar_clientes()
-        self.ui.lblTotalCobrar.mostrar(formatear_dinero(self.total_cobrar))
         self._ampliar_spinbox(self.total_cobrar)
         self.ui.spnMonto.setValue(self.total_cobrar)
         self.ui.cmbMetodo.currentIndexChanged.connect(self._elegir_metodo)
@@ -271,6 +270,17 @@ class VentanaCobro(QDialog, VentanaBase):
         self.ui.lblDetalle.setStyleSheet(f"color: {COLOR_DETALLE};")
         self.ui.lblDetalle.setVisible(True)
 
+    def _mostrar_total(self) -> None:
+        etiqueta = self.ui.lblTotalCobrar
+        texto = formatear_dinero(self.total_cobrar)
+        metricas = QFontMetrics(etiqueta.font())
+        ancho_texto = max(metricas.horizontalAdvance(texto), metricas.boundingRect(texto).width())
+        margenes = self.ui.verticalLayout.contentsMargins()
+        ancho_necesario = ancho_texto + margenes.left() + margenes.right() + 12
+        if ancho_necesario > self.width():
+            self.setFixedWidth(ancho_necesario)
+        etiqueta.mostrar(texto)
+
     def actualizar(self) -> None:
         es_fiado = self.metodo == METODO_FIADO
         efectivo = self.metodo == METODO_EFECTIVO
@@ -285,7 +295,7 @@ class VentanaCobro(QDialog, VentanaBase):
         if es_fiado:
             self._mostrar_saldo()
 
-        self.ui.lblTotalCobrar.mostrar(formatear_dinero(self.total_cobrar))
+        self._mostrar_total()
 
         vuelto = self.vuelto
         if vuelto < 0:
