@@ -38,13 +38,17 @@ class VentanaLogin(QDialog, VentanaBase):
         self.ui = Ui_LoginForm()
         self.ui.setupUi(self)
         self._tira_logo: QPixmap | None = QPixmap(str(RECURSOS_DIR / "anim_logo_tira.png"))
-        self._indice_cuadro = 0
-        self._cuadro_actual = self._crear_cuadro_logo(0)
+        reducir = preferencias.reducir_animaciones()
+        self._indice_cuadro = self.CUADROS_TIRA - 1 if reducir else 0
+        self._cuadro_actual = self._crear_cuadro_logo(self._indice_cuadro)
         self.ui.lblLogo.setPixmap(self._cuadro_actual)
         self._temporizador_logo = QTimer(self)
         self._temporizador_logo.setInterval(self.INTERVALO_LOGO_MS)
         self._temporizador_logo.timeout.connect(self._avanzar_logo)
-        self._temporizador_logo.start()
+        if reducir:
+            self._tira_logo = None
+        else:
+            self._temporizador_logo.start()
         self.ui.btnIngresar.clicked.connect(self.validar_login)
         self.ui.btnIngresar.setAutoDefault(False)
         self.ui.btnIngresar.setDefault(False)
