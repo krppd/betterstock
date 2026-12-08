@@ -14,7 +14,7 @@ record is stored on the user's computer.
   import, report export, printing, and password hashing.
 - `views/` — PyQt6 windows. Long operations are kept off the UI thread.
 - `ui/` — Qt Designer files (`designer/`), generated classes (`generated/`), hand-written controls (`manual/`), own widgets (`widgets/`) and the statistics cards in QML (`qml/`). The colors and the typography come from `ui/tokens.json` and are exposed through `ui/tema.py`.
-- `Recursos/` — images, fonts (Inter typeface under SIL Open Font License 1.1), and the compiled Qt resource file.
+- `Recursos/` — images, fonts (Geist typeface under SIL Open Font License 1.1), and the compiled Qt resource file.
 
 ## Data storage
 
