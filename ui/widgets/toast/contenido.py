@@ -30,6 +30,7 @@ class _FilaAviso(QWidget):
         label.setObjectName(objeto)
         label.setAccessibleName(texto)
         label.setToolTip(texto)
+        label.setIndent(0)
         label.setStyleSheet(estilo)
         label.ensurePolished()
         return label

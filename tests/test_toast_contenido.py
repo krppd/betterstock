@@ -52,6 +52,15 @@ def test_sin_badge_solo_muestra_el_nombre(aplicacion_global) -> None:
     assert "+7 más" in textos
     assert len(textos) == 2
 
+def test_la_insignia_tactil_reserva_el_ancho_que_qt_dibuja(aplicacion_global, monkeypatch) -> None:
+    monkeypatch.setattr("ui.widgets.toast.contenido.escala_activa", lambda: 1.5)
+    texto = "stock 0, mínimo 6"
+    contenido = ContenidoAviso("", [Fila("Producto de muestra", texto, True)])
+    contenido.distribuir(540, 400)
+    badge = contenido.findChild(QLabel, "badgeFila")
+    assert badge is not None and badge.text() == texto
+    assert badge.width() >= badge.sizeHint().width()
+
 def test_sin_intro_ni_filas_queda_vacio(aplicacion_global) -> None:
     contenido = ContenidoAviso()
     QTest.qWait(20)
