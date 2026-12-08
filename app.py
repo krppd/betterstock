@@ -31,7 +31,7 @@ from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
 from services.preferencias import ESCALA_NORMAL, escala_modo_tactil
 from ui.compat_fluent import aplicar_parches
-from ui.estilos import aplicar_escala
+from ui.estilos import aplicar_escala, escala
 from ui.gestor_tema import GestorTema
 from ui.scroll_suave import instalar_scroll_suave
 from views.ventana_configuracion import VentanaConfiguracion
@@ -152,7 +152,7 @@ class Aplicacion:
         ventana = self._ventana_principal
         pantalla = QApplication.primaryScreen()
         disponible = pantalla.availableGeometry() if pantalla else None
-        tactil = escala_modo_tactil() > ESCALA_NORMAL
+        tactil = escala() > ESCALA_NORMAL
 
         if tactil:
             ventana.showMaximized()

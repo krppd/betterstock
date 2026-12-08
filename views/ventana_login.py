@@ -2,13 +2,12 @@ from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QColor, QPixmap
-from PyQt6.QtWidgets import QApplication, QDialog
+from PyQt6.QtWidgets import QDialog
 from qfluentwidgets import CheckBox
 
 from config import RECURSOS_DIR
 from services import preferencias
 from services.autenticacion import Autenticacion
-from ui.estilos import aplicar_tema
 from ui.fluent import CLARO, OSCURO
 from ui.generated.login_ui import Ui_Dialog as Ui_LoginForm
 from views.ventana_base import VentanaBase
@@ -31,7 +30,7 @@ class VentanaLogin(QDialog, VentanaBase):
     ANCHO_FIJO = 400
     ALTO_MINIMO = 440
     MARGEN_VERTICAL = 20
-    TEXTO_MODO_TACTIL = "Modo táctil"
+    TEXTO_MODO_TACTIL = "Modo táctil (al reiniciar)"
 
     def __init__(self, autenticacion: Autenticacion) -> None:
         super().__init__()
@@ -78,8 +77,6 @@ class VentanaLogin(QDialog, VentanaBase):
 
     def _cambiar_modo_tactil(self, activo: bool) -> None:
         preferencias.guardar_modo_tactil(activo)
-        aplicar_tema(QApplication.instance(), preferencias.escala_modo_tactil())
-        self._actualizar_tamano()
 
     def _crear_cuadro_logo(self, numero: int) -> QPixmap:
         tira = self._tira_logo
