@@ -69,3 +69,17 @@ def test_actualizar_reemplaza_las_filas(aplicacion_global) -> None:
     assert "Nueva" in textos
     assert "Otra" in textos
     assert "Vieja" not in textos
+
+
+def test_resumen_combina_datos_omitidos_con_filas_ocultas(aplicacion_global) -> None:
+    contenido = ContenidoAviso("", [Fila(str(i)) for i in range(5)], filas_omitidas=95)
+    contenido.distribuir(300, 400)
+    assert contenido._resumen.text() == "+95 más"
+    assert not contenido._resumen.isHidden()
+    contenido.distribuir(300, 80)
+    visibles = sum(not r.isHidden() for r in contenido._renglones)
+    assert 0 < visibles < 5
+    assert contenido._resumen.text() == f"+{100 - visibles} más"
+    contenido.actualizar(filas=[Fila("+95 más")], filas_omitidas=0)
+    contenido.distribuir(300, 400)
+    assert contenido._resumen.isHidden()

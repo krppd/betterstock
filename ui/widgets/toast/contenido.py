@@ -81,10 +81,13 @@ class ContenidoAviso(QWidget):
         intro: str = "",
         filas: Sequence[Fila] = (),
         parent: QWidget | None = None,
+        *,
+        filas_omitidas: int = 0,
     ) -> None:
         super().__init__(parent)
         self._intro_texto = intro
         self._filas = list(filas)
+        self._filas_omitidas = max(0, filas_omitidas)
         self._acento = color_tema("texto_suave")
         self._color_intro: str | None = None
         self._color_texto: str | None = None
@@ -112,11 +115,16 @@ class ContenidoAviso(QWidget):
         self._layout.addWidget(self._resumen)
         self._renderizar()
 
-    def actualizar(self, intro: str | None = None, filas: Sequence[Fila] | None = None) -> None:
+    def actualizar(
+        self, intro: str | None = None, filas: Sequence[Fila] | None = None, *,
+        filas_omitidas: int | None = None,
+    ) -> None:
         if intro is not None:
             self._intro_texto = intro
         if filas is not None:
             self._filas = list(filas)
+        if filas_omitidas is not None:
+            self._filas_omitidas = max(0, filas_omitidas)
         self._renderizar()
         self.filas_actualizadas.emit()
 
@@ -204,7 +212,7 @@ class ContenidoAviso(QWidget):
                 alto_disponible -= self._layout.spacing()
         espacio = self._layout_filas.spacing()
         cantidad = len(alturas)
-        if sum(alturas) + max(0, cantidad - 1) * espacio > alto_disponible:
+        if self._filas_omitidas or sum(alturas) + max(0, cantidad - 1) * espacio > alto_disponible:
             alto_disponible -= self._resumen.fontMetrics().height() + self._layout.spacing()
             cantidad = 0
             for alto in alturas:
@@ -215,15 +223,9 @@ class ContenidoAviso(QWidget):
         for i, fila in enumerate(self._renglones):
             fila.setVisible(i < cantidad)
         self._contenedor.setVisible(cantidad > 0)
-        omitidas = len(alturas) - cantidad
-        if omitidas and self._filas:
-            ultima = self._filas[-1]
-            if not ultima.badge and ultima.nombre.startswith("+") and ultima.nombre.endswith(" más"):
-                numero = ultima.nombre[1:-4]
-                if numero.isdecimal():
-                    omitidas += int(numero) - 1
+        omitidas = self._filas_omitidas + len(alturas) - cantidad
         self._resumen.setText(f"+{omitidas} más")
-        self._resumen.setVisible(cantidad < len(alturas))
+        self._resumen.setVisible(omitidas > 0)
         self._contenedor.setFixedHeight(sum(alturas[:cantidad]) + max(0, cantidad - 1) * espacio)
         visibles = [w for w in extras if not w.isHidden()]
         self.setFixedHeight(sum(max(w.minimumHeight(), w.heightForWidth(ancho), w.sizeHint().height())
