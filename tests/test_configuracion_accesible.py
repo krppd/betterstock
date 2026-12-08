@@ -18,3 +18,16 @@ def test_controles_de_configuracion_tienen_nombres_descriptivos(tmp_path):
     assert "hora" in ventana.swMostrarReloj.accessibleName()
     assert "internet" in ventana.swFotosEnLinea.accessibleName()
     ventana.close()
+
+
+def test_codigo_de_anulacion_respeta_la_escala(tmp_path):
+    from ui.estilos import aplicar_escala, escala
+    from views.ventana_configuracion import TAMANO_CODIGO
+    anterior = escala()
+    try:
+        aplicar_escala(1.5)
+        ventana = ventana_configurada(tmp_path)
+        assert ventana.lblCodigoGenerado.font().pointSize() == round(TAMANO_CODIGO * 1.5)
+        ventana.close()
+    finally:
+        aplicar_escala(anterior)

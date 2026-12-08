@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor, QFont
+from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -56,6 +56,7 @@ from services.preferencias import (
     mostrar_reloj,
     papel_ticket,
 )
+from ui.estilos import fuente
 from ui.fluent import CLARO, OSCURO
 from ui.widgets.trabajo_impresion import TrabajoImpresion
 from views.dialogo_password import DialogoCambiarPassword
@@ -505,10 +506,8 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         self.lblCodigoGenerado = BodyLabel(grupo)
         self.lblCodigoGenerado.setObjectName("lblCodigoGenerado")
         self.lblCodigoGenerado.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        fuente_codigo = QFont(FUENTE_MONOESPACADA)
-        fuente_codigo.setPointSize(TAMANO_CODIGO)
-        fuente_codigo.setBold(True)
-        self.lblCodigoGenerado.setFont(fuente_codigo)
+        self.lblCodigoGenerado.setFont(
+            fuente(TAMANO_CODIGO, familia=FUENTE_MONOESPACADA, negrita=True))
         self.lblCodigoGenerado.setVisible(False)
         disposicion.addWidget(self.lblCodigoGenerado)
 
