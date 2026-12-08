@@ -111,12 +111,14 @@ class VentanaBase:
         senal.connect(receptor)
 
     @staticmethod
-    def estirar_columnas(tabla: QTableWidget) -> None:
-        """Hace que las columnas de ``tabla`` se repartan todo el ancho disponible."""
+    def estirar_columnas(tabla: QTableWidget, columnas_compactas: Sequence[int] = ()) -> None:
+        """Reparte el ancho sobrante entre columnas que no se ajustan a su contenido."""
         tabla.setAlternatingRowColors(True)
         encabezado = tabla.horizontalHeader()
         encabezado.setStretchLastSection(False)
         encabezado.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        for columna in columnas_compactas:
+            encabezado.setSectionResizeMode(columna, QHeaderView.ResizeMode.ResizeToContents)
 
     @staticmethod
     def llenar_tabla(

@@ -130,8 +130,8 @@ class VentanaClientes(QWidget, VentanaBase):
         lay_cuenta.addWidget(self.ui.tblCuenta, 2)
         layout.addWidget(tarjeta_cuenta, 2)
 
-        self.estirar_columnas(self.ui.tblClientes)
-        self.estirar_columnas(self.ui.tblCuenta)
+        self.estirar_columnas(self.ui.tblClientes, columnas_compactas=(0, 3, 4))
+        self.estirar_columnas(self.ui.tblCuenta, columnas_compactas=(2,))
 
     def al_mostrar(self) -> None:
         self.cargar()
