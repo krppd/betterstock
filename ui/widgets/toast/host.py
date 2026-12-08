@@ -194,7 +194,7 @@ class HostAvisos(QObject):
         self._reduced_motion = bool(valor)
         for aviso in self._avisos.values():
             aviso.set_reduced_motion(self._override_motion())
-            motion_of(aviso, reduced_motion=self._override_motion())
+            motion_of(aviso).set_reduced_motion(self._override_motion())
 
     def _override_motion(self) -> bool | None:
         return True if self._reduced_motion else None
