@@ -12,12 +12,12 @@ This is the free, MIT-licensed edition. Fixes and improvements are developed her
 ## Features
 
 - **Inventory**: Manage products with cost price, sale price, minimum stock alerts, categories, and stock counts. Search by barcode or name.
-- **Point of Sale**: Barcode scanner or keyboard input, split payments (cash, card, transfer, and store credit), discounts, and sale cancellations authorized via supervisor code.
+- **Point of Sale**: Barcode scanner or keyboard input, one payment method per sale (cash, Mercado Pago, bank transfer, or store credit), discounts, and sale cancellations authorized via supervisor code.
 - **Cash Register**: Shift opening and closing, cash inflows/outflows, reconciliation between expected and counted balances, and automatic local backup upon closing.
 - **Customers & Store Credit (Fiados)**: Customer profiles with name, phone, credit limit, tax condition, and running balance history.
 - **Statistics & Reports**: Daily sales, average ticket, units sold, and best-selling products over the last 12 months, plus stock valuation and a movement history you can filter.
 - **CSV Import & Local Backups**: Bulk product import via CSV and on-demand database backups stored on the local machine.
-- **Ticket Printing**: Print receipts with the default system printer. If printing fails, the sale is still recorded and the receipt can be reprinted later (direct ESC/POS thermal printer drivers are not included in this repository).
+- **Ticket Printing**: Print receipts with the default system printer. If printing fails, the sale is still recorded (direct ESC/POS thermal printer drivers are not included in this repository).
 - **Single Administrator**: Includes one administrator account created on first run, with password management.
 
 > A commercial edition with advanced features (extended store credit tools, advanced analytics, cloud backups, and more) is available at [betterstock.tech](https://betterstock.tech).

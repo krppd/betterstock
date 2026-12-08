@@ -146,7 +146,6 @@ def test_detalle_serializado_sobrevive_ida_y_vuelta(tmp_path):
     ventas.cobrar(HOY, monto_recibido=PRECIO_MARTILLO + 1500,
                   medio_pago=METODO_EFECTIVO)
     releida = estadisticas.ventas_del_dia(HOY)[0]
-    nombres = [r.nombre for r in releida.detalle]
     assert [r.nombre for r in releida.detalle] == [
         "Martillo", "Empaque con cinta 3 m - caja grande", "Cinta de papel"]
     assert releida.total == PRECIO_MARTILLO + 1500

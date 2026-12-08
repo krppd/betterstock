@@ -4,11 +4,10 @@ import sqlite3
 from datetime import date
 
 import pytest
-from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtCore import QEvent
 from PyQt6.QtWidgets import QApplication, QDialog, QLabel
-from PyQt6.QtTest import QTest
 
-from models.medio_pago import METODO_DEBITO, METODO_EFECTIVO, METODO_FIADO
+from models.medio_pago import METODO_DEBITO, METODO_EFECTIVO
 from models.movimiento import MOTIVO_DEVOLUCION_PREFIJO
 from models.producto import Producto
 from models.venta_registrada import PagoVenta
@@ -18,12 +17,11 @@ from repositories.codigo_repositorio import CodigoRepositorio
 from repositories.cuenta_repositorio import CuentaRepositorio
 from repositories.movimiento_repositorio import MovimientoRepositorio
 from repositories.producto_repositorio import ProductoRepositorio
-from repositories.sqlite import conectar, ruta_db
+from repositories.sqlite import conectar
 from repositories.turno_repositorio import TurnoRepositorio
 from repositories.venta_repositorio import VentaRepositorio
 from services.cierre_caja import ServicioCierre
 from services.devoluciones import (
-    ServicioDevoluciones,
     registrar_con_codigo,
     registrar_devolucion,
 )

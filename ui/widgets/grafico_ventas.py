@@ -189,7 +189,7 @@ class GraficoVentas(QWidget):
 
     def _al_mover_mouse(self, event) -> None:
         if event.inaxes == self._ax and self._bars:
-            for bar, (label, val) in zip(self._bars, self._puntos):
+            for bar, (label, val) in zip(self._bars, self._puntos, strict=False):
                 cont, _ = bar.contains(event)
                 if cont:
                     cx = bar.get_x() + bar.get_width() / 2.0

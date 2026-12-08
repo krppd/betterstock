@@ -96,7 +96,7 @@ class RolloTexto:
                 x: int, base_y: int, altura: int, transcurrido: int | None) -> None:
         pares = self.pares()
         demoras = self.demoras(pares)
-        for (viejo, nuevo, rueda), demora in zip(pares, demoras):
+        for (viejo, nuevo, rueda), demora in zip(pares, demoras, strict=True):
             if transcurrido is None or not rueda:
                 texto = nuevo if nuevo is not None else viejo
                 if texto is not None:

@@ -5,9 +5,8 @@ from collections.abc import Callable, Sequence
 
 from PyQt6.QtCore import pyqtBoundSignal
 from PyQt6.QtGui import QBrush, QColor
-from PyQt6.QtWidgets import (QAbstractItemView, QFileDialog, QHeaderView, QMessageBox, QTableWidget, QTableWidgetItem, QWidget)
+from PyQt6.QtWidgets import (QAbstractItemView, QHeaderView, QMessageBox, QTableWidget, QTableWidgetItem, QWidget)
 
-from config import OUTPUT_DIR
 from ui.estilos import TAMANO_SMALL, fuente
 from ui.widgets.toast import Fila, HostAvisos
 from ui.widgets.toast.cola import ICONO_AUTO
@@ -91,7 +90,7 @@ class VentanaBase:
         dialogo.setWindowTitle(titulo)
         dialogo.setText(mensaje)
         dialogo.setIcon(QMessageBox.Icon.Warning)
-        for clave, etiqueta, rol in opciones:
+        for _, etiqueta, rol in opciones:
             dialogo.addButton(etiqueta, roles[rol])
 
         dialogo.exec()

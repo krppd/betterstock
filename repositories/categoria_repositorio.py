@@ -4,7 +4,7 @@ from pathlib import Path
 
 from config import DATA_DIR
 from models.categoria import Categoria
-from repositories.sqlite import a_iso, conectar, de_iso, ruta_db
+from repositories.sqlite import conectar, ruta_db
 
 
 class CategoriaRepositorio:

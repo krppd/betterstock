@@ -72,7 +72,7 @@ class ServicioBackup:
             try:
                 viejo.unlink()
             except OSError as error:
-                warnings.warn(f"No se pudo borrar la copia {viejo.name}: {error}", RuntimeWarning)
+                warnings.warn(f"No se pudo borrar la copia {viejo.name}: {error}", RuntimeWarning, stacklevel=2)
         copias = self.listar()[:cantidad]
         if copias:
             self._avisar_copia(copias[0])

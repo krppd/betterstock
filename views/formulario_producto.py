@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
-from PyQt6.QtCore import QDate, Qt
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import QDialog, QHBoxLayout
 from qfluentwidgets import TransparentPushButton
@@ -207,7 +207,6 @@ class FormularioProducto(QDialog, VentanaBase):
             return
         if not self._cantidades_validas():
             return
-        vencimiento = None
         try:
             producto = Producto(
                 codigo=codigo,

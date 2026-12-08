@@ -8,7 +8,7 @@ from PyQt6.QtCharts import QChartView
 from PyQt6.QtWidgets import QAbstractItemView, QApplication, QComboBox, QPlainTextEdit, QTableWidget
 
 from ui.estilos import PULGAR_SCROLL, PULGAR_SCROLL_HOVER, PULGAR_SCROLL_PRESIONADO, TEMA_APP
-from ui.scroll_suave import FiltroScrollSuave, instalar_scroll_suave
+from ui.scroll_suave import FiltroScrollSuave
 
 
 def reglas_scrollbar() -> list[str]:
@@ -89,11 +89,11 @@ def filtro(aplicacion: QApplication) -> Espia:
     aplicacion.removeEventFilter(espia)
 
 
-def rueda(widget, dy: int = 120, dx: int = 0, pixel: QPoint = QPoint(0, 0),
+def rueda(widget, dy: int = 120, dx: int = 0, pixel: QPoint | None = None,
           modificadores: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
           espiar: Espia | None = None) -> bool:
     evento = QWheelEvent(
-        QPointF(10, 10), QPointF(10, 10), pixel, QPoint(dx, dy),
+        QPointF(10, 10), QPointF(10, 10), pixel if pixel is not None else QPoint(), QPoint(dx, dy),
         Qt.MouseButton.NoButton, modificadores, Qt.ScrollPhase.NoScrollPhase, False,
     )
     if espiar is not None:

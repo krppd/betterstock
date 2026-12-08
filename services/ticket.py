@@ -1,7 +1,6 @@
 
 from __future__ import annotations
 
-import unicodedata
 from datetime import datetime
 
 from models.comercio import Comercio
@@ -22,11 +21,6 @@ ANCHOS_POR_PAPEL: dict[str, int] = {
     PAPEL_80MM: 48,
     PAPEL_A4: 64,
 }
-
-
-def _ascii(texto: str) -> str:
-    desarmado = unicodedata.normalize("NFKD", texto)
-    return "".join(letra for letra in desarmado if not unicodedata.combining(letra))
 
 
 def _recortar(texto: str, ancho: int | None) -> str:

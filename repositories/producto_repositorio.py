@@ -5,7 +5,7 @@ from pathlib import Path
 
 from config import DATA_DIR
 from models.producto import Producto
-from repositories.sqlite import a_iso, conectar, de_iso, ruta_db
+from repositories.sqlite import conectar, ruta_db
 
 
 def _fila(fila) -> dict[str, str]:

@@ -38,9 +38,8 @@ has a single administrator account.
 
 ## Limits
 
-The free plan allows up to 50 products and one year (365 days) of statistics.
-Imports are not limited. The limits live in `services/planes.py` and are
-enforced when a product is added and when a statistics period is chosen.
+The free edition has no plan-imposed cap on products, product imports, or the
+statistics period.
 
 ## Development
 

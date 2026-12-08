@@ -19,7 +19,7 @@ from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
 from services import preferencias
 from services.impresion import ErrorImpresion, _especificacion, _html_linea
-from services.ticket import ANCHO_PAPEL, _ascii, _lineas_ticket, _recortar
+from services.ticket import ANCHO_PAPEL, _lineas_ticket, _recortar
 from ui.widgets.trabajo_impresion import TrabajoImpresion
 from views import ventana_ventas as modulo_ventana_ventas
 from views.dialogo_ticket import DialogoTicket
@@ -130,11 +130,6 @@ def test_el_ticket_se_recorta_al_ancho():
     assert _recortar("un texto bastante largo", 10) == "un text..."
     assert _recortar("corto", 10) == "corto"
     assert _recortar("texto largo", None) == "texto largo"
-
-
-def test_el_texto_del_ticket_sin_tildes_para_la_termica():
-    assert _ascii("Pila AA recargada (COMODÍN)") == "Pila AA recargada (COMODIN)"
-    assert _ascii("Ñandú") == "Nandu"
 
 
 def test_el_ancho_del_papel_son_32_caracteres():

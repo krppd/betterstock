@@ -20,7 +20,7 @@ This document describes the external interfaces of the free edition.
 
 ## Printing
 
-- System printer or PDF export from the sale dialog. No external service.
+- The sale dialog sends the ticket to the system printer. No PDF export, preview, or reprint is available.
 
 ## Network
 
