@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import logging
 import re
 import sys
 
@@ -117,52 +118,42 @@ ESCALA_NORMAL = 1.0
 PUNTO_MINIMO = 8
 
 _escala_activa = ESCALA_NORMAL
+_logger = logging.getLogger(__name__)
 _fuentes_cache: tuple[str, list[str], list[int]] | None = None
 _PATRON_PUNTO = re.compile(r"(font-size:\s*)(\d+(?:\.\d+)?)(\s*pt)")
 _PATRON_PX = re.compile(r"((?:min-height|min-width):\s*)(\d+(?:\.\d+)?)(\s*px)")
-
-
-def _anotar_fuentes(lineas: list[str]) -> None:
-    """Deja un diagnóstico en output/fuentes.log solo en Windows."""
-    if sys.platform != "win32":
-        return
-    try:
-        from config import OUTPUT_DIR
-        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        (OUTPUT_DIR / "fuentes.log").write_text(
-            "\n".join(lineas) + "\n", encoding="utf-8")
-    except Exception:
-        pass
 
 
 def _cargar_fuentes() -> str:
     global _fuentes_cache
     from PyQt6.QtGui import QFontDatabase
     if _fuentes_cache is not None:
-        elegida, lineas, identificadores = _fuentes_cache
+        elegida, _, identificadores = _fuentes_cache
         if not identificadores or any(
                 QFontDatabase.applicationFontFamilies(i) for i in identificadores):
-            _anotar_fuentes(lineas + ["(fuentes ya registradas: no se vuelven a cargar)"])
             return elegida
     from config import RECURSOS_DIR
     carpeta = RECURSOS_DIR / "fuentes"
-    if not carpeta.is_dir():
-        _anotar_fuentes([f"carpeta inexistente: {carpeta}"])
-        return ""
     familias: list[str] = []
     lineas: list[str] = []
     identificadores: list[int] = []
-    archivos = sorted(
-        archivo for archivo in carpeta.iterdir()
-        if archivo.suffix.lower() in (".otf", ".ttf"))
+    try:
+        archivos = sorted(
+            archivo for archivo in carpeta.iterdir()
+            if archivo.suffix.lower() in (".otf", ".ttf"))
+    except OSError:
+        archivos = []
     for archivo in archivos:
         identificador = QFontDatabase.addApplicationFont(str(archivo))
         cargadas = (QFontDatabase.applicationFontFamilies(identificador)
                     if identificador >= 0 else [])
         if not cargadas:
             from PyQt6.QtCore import QByteArray
-            identificador = QFontDatabase.addApplicationFontFromData(
-                QByteArray(archivo.read_bytes()))
+            try:
+                identificador = QFontDatabase.addApplicationFontFromData(
+                    QByteArray(archivo.read_bytes()))
+            except OSError:
+                continue
             cargadas = (QFontDatabase.applicationFontFamilies(identificador)
                         if identificador >= 0 else [])
         if identificador >= 0:
@@ -175,7 +166,10 @@ def _cargar_fuentes() -> str:
     elegida = (FAMILIA_FUENTE if FAMILIA_FUENTE in familias
                else familias[0] if familias else "")
     lineas.append(f"elegida: {elegida or '(ninguna)'} (esperada: {FAMILIA_FUENTE})")
-    _anotar_fuentes(lineas)
+    _logger.debug("Fuentes: %s", "; ".join(lineas))
+    if elegida != FAMILIA_FUENTE:
+        _logger.warning("No se pudo cargar la fuente %s; se usará %s.",
+                        FAMILIA_FUENTE, elegida or "la fuente de sustitución de Qt")
     _fuentes_cache = (elegida, lineas, identificadores)
     return elegida
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 
+from PyQt6 import sip
 from PyQt6.QtCore import QDate, QtMsgType, qInstallMessageHandler
 from PyQt6.QtWidgets import QApplication
 
@@ -14,8 +15,8 @@ def test_el_calendario_no_deja_warnings_al_desconectar() -> None:
         lambda tipo, contexto, mensaje: warnings.append(mensaje)
         if tipo == QtMsgType.QtWarningMsg else None
     )
+    selector = CalendarPicker()
     try:
-        selector = CalendarPicker()
         selector.setDate(QDate.currentDate())
         selector._showCalendarView()
         limite = time.time() + 1.0
@@ -23,6 +24,8 @@ def test_el_calendario_no_deja_warnings_al_desconectar() -> None:
             QApplication.processEvents()
             time.sleep(0.01)
     finally:
+        sip.delete(selector)
+        QApplication.processEvents()
         qInstallMessageHandler(None)
 
     assert not [w for w in warnings if "wildcard" in w], warnings
