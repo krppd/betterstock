@@ -58,6 +58,7 @@ from ui.estilos import (
     escala,
     fuente,
 )
+from ui.fluent import color, conectar_tema
 from ui.gestor_tema import obtener_gestor
 from ui.widgets.toast import Fila
 from utils.formato import formatear_cantidad
@@ -222,7 +223,7 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
     def _preparar_reloj(self) -> None:
         self._reloj = QLabel(self)
         self._reloj.setFont(fuente(TAMANO_SMALL, tabular=True))
-        self._reloj.setStyleSheet("color: rgba(128, 128, 128, 0.85); padding-right: 8px;")
+        conectar_tema(self._repintar_reloj)
         layout = self.titleBar.layout()
         pos = max(0, layout.count() - 1)
         layout.insertWidget(pos, self._reloj)
@@ -232,6 +233,9 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         temporizador.setInterval(1000)
         temporizador.timeout.connect(self._actualizar_reloj)
         temporizador.start()
+
+    def _repintar_reloj(self) -> None:
+        self._reloj.setStyleSheet(f"color: {color('texto_secundario')}; padding-right: 8px;")
 
     def _aplicar_visibilidad_reloj(self) -> None:
         if hasattr(self, "_reloj"):

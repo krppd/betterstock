@@ -4,7 +4,7 @@ import copy
 from datetime import date
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QKeySequence, QShortcut
+from PyQt6.QtGui import QColor, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -34,14 +34,13 @@ from services.gestor_ventas import GestorVentas
 from services.impresion import imprimir_ticket
 from qfluentwidgets import BodyLabel, LineEdit, PrimaryPushButton, PushButton, TableWidget
 from ui.estilos import (
-    AMBAR_TEXTO,
     TAMANO_BODY,
     TAMANO_DISPLAY,
     TAMANO_SMALL,
-    VERDE_TEXTO,
     escala,
     fuente,
 )
+from ui.fluent import color, conectar_tema
 from ui.tema import medida
 from ui.widgets.etiqueta_rodante import EtiquetaRodante
 from ui.widgets.trabajo_impresion import TrabajoImpresion
@@ -51,9 +50,6 @@ from views.dialogo_ticket import DialogoTicket
 from views.ventana_base import VentanaBase
 from views.ventana_cobro import VentanaCobro
 from views.ventana_detalle_venta import VentanaDetalleVenta
-
-COLOR_COMODIN = AMBAR_TEXTO
-
 
 class _BarraAcciones(QWidget):
     """Barra nativa de acciones de venta (reemplaza el QQuickWidget QML)."""
@@ -256,7 +252,6 @@ class VentanaVentas(QWidget, VentanaBase):
         self.lblTotalTxt.setObjectName("lblTotalTxt")
         self.lblTotal = EtiquetaRodante(parent=self)
         self.lblTotal.setFont(fuente(TAMANO_DISPLAY, negrita=True, tabular=True))
-        self.lblTotal.setStyleSheet(f"color: {VERDE_TEXTO};")
         self.lblTotal.setObjectName("lblTotal")
         self.lblTotal.setText("$ 0,00")
         self.lblTotal.setMinimumHeight(self.lblTotal.sizeHint().height())
@@ -272,6 +267,17 @@ class VentanaVentas(QWidget, VentanaBase):
         layout_principal.addLayout(self.lyBarraAcciones)
 
         self.ui = _UiCompat(self)
+        conectar_tema(self._repintar_tema)
+
+    def _repintar_tema(self) -> None:
+        self.lblTotal.setStyleSheet(f"color: {color('exito')};")
+        # Sólo los comodines llevan color propio. No reconstruir la selección.
+        alerta = QColor(color("alerta"))
+        for fila in range(self.tblVentas.rowCount()):
+            for columna in range(self.tblVentas.columnCount()):
+                item = self.tblVentas.item(fila, columna)
+                if item is not None and item.data(Qt.ItemDataRole.ForegroundRole) is not None:
+                    item.setForeground(alerta)
 
     def al_mostrar(self) -> None:
         self.actualizar_tabla_y_total()
@@ -354,7 +360,7 @@ class VentanaVentas(QWidget, VentanaBase):
                 nombre += f" (-{i.descuento:g}%)"
             filas.append([i.codigo, nombre, formatear_dinero(i.precio_unitario),
                           formatear_cantidad(i.cantidad), formatear_dinero(i.subtotal)])
-            colores.append(COLOR_COMODIN if i.es_comodin else None)
+            colores.append(color("alerta") if i.es_comodin else None)
         self.llenar_tabla(self.ui.tblVentas, filas, colores)
         total = formatear_dinero(venta.total)
         if venta.descuento_global or venta.recargo:
