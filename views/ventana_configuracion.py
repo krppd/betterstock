@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
+    ComboBox,
     FluentIcon as FIF,
     LineEdit,
     PrimaryPushButton,
@@ -40,12 +41,17 @@ from services.gestor_anulaciones import MENSAJE_SIN_SERVICIO, GestorAnulaciones
 from services.gestor_comercio import GestorComercio
 from services.impresion import imprimir_codigo_anulacion
 from services.preferencias import (
+    PAPEL_TICKET_58MM,
+    PAPEL_TICKET_80MM,
+    PAPEL_TICKET_A4,
     fotos_en_linea,
     guardar_fotos_en_linea,
     guardar_modo_oscuro,
     guardar_mostrar_reloj,
+    guardar_papel_ticket,
     guardar_posicion_menu,
     mostrar_reloj,
+    papel_ticket,
 )
 from ui.fluent import CLARO, OSCURO
 from ui.widgets.trabajo_impresion import TrabajoImpresion
@@ -204,6 +210,7 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         self.ui.txtCuit.textChanged.connect(self.validar_cuit)
         self.ui.txtNombre.setFocus()
         self._armar_seccion_interfaz()
+        self._armar_seccion_impresion()
         self._armar_seccion_privacidad()
         self._armar_seccion_backups()
         self.cargar_backups()
@@ -277,6 +284,42 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         self.swMostrarReloj.setOffText("Oculto")
         self.swMostrarReloj.setChecked(mostrar_reloj())
         fila.addWidget(self.swMostrarReloj)
+        disposicion.addLayout(fila)
+
+        self._agregar_seccion(grupo)
+
+    def _armar_seccion_impresion(self) -> None:
+        grupo, disposicion = self._tarjeta("Impresión")
+        grupo.setObjectName("grpImpresion")
+
+        ayuda = BodyLabel(
+            "Ancho del papel del ticket de venta. Elegí el que usa tu impresora "
+            "térmica: 58 mm (rollo chico) u 80 mm (rollo común), o A4 si imprimís "
+            "en una impresora común.",
+            grupo)
+        ayuda.setWordWrap(True)
+        ayuda.setTextColor(*_tinta("texto_secundario"))
+        _envuelto(ayuda)
+        disposicion.addWidget(ayuda)
+
+        fila = QHBoxLayout()
+        fila.setSpacing(12)
+        lbl = BodyLabel("Papel del ticket", grupo)
+        lbl.setTextColor(*_tinta("texto_secundario"))
+        fila.addWidget(lbl)
+        fila.addStretch(1)
+
+        self.cmbPapelTicket = ComboBox(grupo)
+        self.cmbPapelTicket.setObjectName("cmbPapelTicket")
+        for etiqueta, codigo in (
+            ("Térmica 58 mm", PAPEL_TICKET_58MM),
+            ("Térmica 80 mm", PAPEL_TICKET_80MM),
+            ("A4", PAPEL_TICKET_A4),
+        ):
+            self.cmbPapelTicket.addItem(etiqueta, userData=codigo)
+        indice = self.cmbPapelTicket.findData(papel_ticket())
+        self.cmbPapelTicket.setCurrentIndex(indice if indice >= 0 else 0)
+        fila.addWidget(self.cmbPapelTicket)
         disposicion.addLayout(fila)
 
         self._agregar_seccion(grupo)
@@ -717,6 +760,8 @@ class VentanaConfiguracion(QDialog, VentanaBase):
             guardar_mostrar_reloj(self.swMostrarReloj.isChecked())
         if hasattr(self, "swFotosEnLinea"):
             guardar_fotos_en_linea(self.swFotosEnLinea.isChecked())
+        if hasattr(self, "cmbPapelTicket"):
+            guardar_papel_ticket(self.cmbPapelTicket.currentData())
         try:
             self._gestor_comercio.configurar(
                 self.ui.txtNombre.text(),
