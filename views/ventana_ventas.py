@@ -259,6 +259,7 @@ class VentanaVentas(QWidget, VentanaBase):
         self.lblTotal.setStyleSheet(f"color: {VERDE_TEXTO};")
         self.lblTotal.setObjectName("lblTotal")
         self.lblTotal.setText("$ 0,00")
+        self.lblTotal.setMinimumHeight(self.lblTotal.sizeHint().height())
         self.horizontalLayout_2.addWidget(self.lblTotalTxt)
         self.horizontalLayout_2.addWidget(self.lblTotal)
         spacer = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
