@@ -138,10 +138,10 @@ def test_los_botones_emiten_sus_senales() -> None:
         _cerrar(barra)
 
 
-def test_el_destello_de_cobrar_no_rompe() -> None:
+def test_cobrar_no_crea_efecto_de_opacidad() -> None:
     barra = _barra(ESCALA_NORMAL, 1000)
     try:
-        barra.pulsar("accionCobrar", destello=True)
-        QApplication.processEvents()
+        barra.cobrar.click()
+        assert barra.cobrar.graphicsEffect() is None
     finally:
         _cerrar(barra)
