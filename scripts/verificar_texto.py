@@ -36,6 +36,7 @@ from services.gestor_ventas import GestorVentas
 from ui.estilos import aplicar_tema
 from ui.widgets.boton_rodante import BotonRodante
 from ui.widgets.etiqueta_rodante import EtiquetaRodante
+from ui.widgets.toast import Fila, HostAvisos
 from views.ventana_alertas import VentanaAlertas
 from views.ventana_clientes import VentanaClientes
 from views.ventana_cobro import VentanaCobro
@@ -176,6 +177,95 @@ def _revisar(ventana: QWidget, problemas: list[str], detalle: list[str]) -> None
         _revisar_rodante(rodante, problemas, detalle)
 
 
+def _revisar_filas_aviso(shell: QWidget, problemas: list[str], detalle: list[str]) -> int:
+    visibles = [fila for fila in shell.findChildren(QWidget, "filaAviso") if fila.isVisible()]
+    anterior = -1
+    for fila in visibles:
+        caja = fila.rect().translated(fila.mapTo(shell, fila.rect().topLeft()))
+        if not shell.rect().contains(caja) or caja.top() <= anterior:
+            problemas.append("aviso de stock: una fila pisa otra o queda fuera del panel")
+        anterior = caja.bottom()
+        nombre = fila.findChild(QLabel, "nombreFila")
+        badge = fila.findChild(QLabel, "badgeFila")
+        if nombre is None or badge is None:
+            problemas.append("aviso de stock: falta el nombre o la insignia de una fila")
+            continue
+        if nombre.geometry().intersects(badge.geometry()):
+            problemas.append(f"aviso de stock: el nombre y la insignia se pisan -> {nombre.text()!r}")
+        for etiqueta in (nombre, badge):
+            if not fila.rect().contains(etiqueta.geometry()):
+                problemas.append(f"aviso de stock: texto fuera de su fila -> {etiqueta.text()!r}")
+            _revisar_etiqueta(etiqueta, problemas, detalle)
+    return len(visibles)
+
+
+def _revisar_aviso_stock(problemas: list[str], detalle: list[str]) -> None:
+    padre = QWidget()
+    padre.resize(800, 620)
+    padre.show()
+    host = HostAvisos(padre, reduced_motion=True)
+    filas = [
+        Fila("Yogur Bebible Ilolay Vainilla 1 L", "stock 3, mínimo 6", False),
+        Fila("ProductoSinEspaciosIdentificadorExtremadamenteLargo" * 2,
+             "stock 0, mínimo 999999999", True),
+        Fila("Harina 000 x 25 kg", "stock 1, mínimo 3", False),
+    ]
+    titulo = "Alerta de stock"
+    intro = "Sin stock o en el mínimo:"
+    try:
+        identificador = host.mostrar(titulo=titulo, tipo="warning", duracion=0,
+                                     key="stock-verificador", filas=filas, intro=intro)
+        QTest.qWait(50)
+        if len(host.avisos) != 1:
+            problemas.append("aviso de stock: no se mostró el aviso inicial")
+            return
+        aviso = host.avisos[0]
+        if _revisar_filas_aviso(aviso.shell, problemas, detalle) != len(filas):
+            problemas.append("aviso de stock: no se mostraron las tres filas iniciales")
+
+        padre.resize(540, 420)
+        filas.extend(Fila(f"Producto extra {i}", "stock 0, mínimo 4", True) for i in range(9))
+        actualizado = host.mostrar(titulo=titulo, tipo="warning", duracion=0,
+                                    key="stock-verificador", filas=filas, intro=intro)
+        QTest.qWait(50)
+        if actualizado != identificador or host.avisos != [aviso]:
+            problemas.append("aviso de stock: el refresco no conservó el aviso existente")
+            return
+
+        shell = aviso.shell
+        if not padre.rect().contains(aviso.geometry()) or shell.height() > padre.height() * 0.8:
+            problemas.append("aviso de stock: el aviso se sale de la ventana o tapa más del 80 %")
+        etiqueta_titulo = aviso.findChild(QLabel, "titulo")
+        etiqueta_intro = next((etiqueta for etiqueta in aviso.findChildren(QLabel)
+                               if etiqueta.text() == intro and etiqueta.isVisible()), None)
+        if etiqueta_titulo is None or etiqueta_intro is None:
+            problemas.append("aviso de stock: falta el título o la introducción")
+        else:
+            y_titulo = etiqueta_titulo.mapTo(aviso, etiqueta_titulo.rect().bottomLeft()).y()
+            y_intro = etiqueta_intro.mapTo(aviso, etiqueta_intro.rect().topLeft()).y()
+            if not 1 <= y_intro - y_titulo <= 14:
+                problemas.append("aviso de stock: el título y la introducción se pisan o se separan de más")
+            for etiqueta in (etiqueta_titulo, etiqueta_intro):
+                if etiqueta.contentsRect().height() < QFontMetrics(etiqueta.font()).height():
+                    problemas.append(f"aviso de stock: texto recortado de alto -> {etiqueta.text()!r}")
+
+        visibles = _revisar_filas_aviso(shell, problemas, detalle)
+        resumen = aviso.findChild(QLabel, "resumenFilas")
+        if not visibles:
+            problemas.append("aviso de stock: no quedó ninguna fila visible")
+        if visibles < len(filas) and (
+            resumen is None or not resumen.isVisible()
+            or resumen.contentsRect().height() < QFontMetrics(resumen.font()).height()
+            or resumen.text() != f"+{len(filas) - visibles} más"
+        ):
+            problemas.append("aviso de stock: faltan filas sin un resumen visible")
+        detalle.append(f"    aviso de stock: {visibles}/{len(filas)} filas, "
+                       f"panel de {shell.width()}×{shell.height()}px en {padre.width()}×{padre.height()}px")
+    finally:
+        host.descartar_todos()
+        padre.close()
+
+
 def _argumentos(argumentos: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Verifica recortes de texto en pantallas de BetterStock.")
     parser.add_argument("--minimo", action="store_true", help="usa el tamaño mínimo de cada ventana")
@@ -254,6 +344,9 @@ def main() -> int:
             print(nombre)
             _revisar(ventana, problemas, detalle)
             ventana.hide()
+
+    print("aviso de stock")
+    _revisar_aviso_stock(problemas, detalle)
 
     print("medidas")
     for linea in detalle:
