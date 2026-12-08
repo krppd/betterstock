@@ -8,7 +8,7 @@ from PyQt6.QtCharts import QChartView
 from PyQt6.QtWidgets import QAbstractItemView, QApplication, QComboBox, QPlainTextEdit, QTableWidget
 
 from ui.estilos import PULGAR_SCROLL, PULGAR_SCROLL_HOVER, PULGAR_SCROLL_PRESIONADO, TEMA_APP
-from ui.scroll_suave import FiltroScrollSuave, instalar_scroll_suave
+from ui.scroll_suave import FiltroScrollSuave
 
 
 def reglas_scrollbar() -> list[str]:
@@ -89,11 +89,11 @@ def filtro(aplicacion: QApplication) -> Espia:
     aplicacion.removeEventFilter(espia)
 
 
-def rueda(widget, dy: int = 120, dx: int = 0, pixel: QPoint = QPoint(0, 0),
+def rueda(widget, dy: int = 120, dx: int = 0, pixel: QPoint | None = None,
           modificadores: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
           espiar: Espia | None = None) -> bool:
     evento = QWheelEvent(
-        QPointF(10, 10), QPointF(10, 10), pixel, QPoint(dx, dy),
+        QPointF(10, 10), QPointF(10, 10), pixel if pixel is not None else QPoint(), QPoint(dx, dy),
         Qt.MouseButton.NoButton, modificadores, Qt.ScrollPhase.NoScrollPhase, False,
     )
     if espiar is not None:
@@ -104,32 +104,57 @@ def rueda(widget, dy: int = 120, dx: int = 0, pixel: QPoint = QPoint(0, 0),
     return True
 
 
-def test_tabla_en_modo_pixel_tras_mostrarse(aplicacion: QApplication, filtro: FiltroScrollSuave) -> None:
-    tabla = QTableWidget(300, 4)
-    tabla.show()
-    aplicacion.processEvents()
-    assert tabla.horizontalScrollMode() == QAbstractItemView.ScrollMode.ScrollPerPixel
-    assert tabla.verticalScrollMode() == QAbstractItemView.ScrollMode.ScrollPerPixel
+def tabla_pixel(filas, columnas):
+    tabla = QTableWidget(filas, columnas)
+    tabla.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    tabla.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    return tabla
 
 
-def test_popup_de_combo_en_modo_pixel(aplicacion: QApplication, filtro: FiltroScrollSuave) -> None:
+def test_mostrar_no_cambia_el_modo_elegido(aplicacion, filtro):
     combo = QComboBox()
     combo.addItems([str(i) for i in range(200)])
+    combo.view().setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerItem)
     combo.show()
     combo.showPopup()
     aplicacion.processEvents()
-    assert combo.view().verticalScrollMode() == QAbstractItemView.ScrollMode.ScrollPerPixel
+    assert combo.view().verticalScrollMode() == QAbstractItemView.ScrollMode.ScrollPerItem
+    combo.hidePopup()
+
+
+@pytest.mark.parametrize("dy", [120, -120])
+def test_rueda_en_limite_alcanza_el_contenedor(aplicacion, filtro, dy):
+    from PyQt6.QtWidgets import QScrollArea, QWidget
+    exterior = QScrollArea()
+    cuerpo = QWidget()
+    cuerpo.resize(400, 900)
+    interior = tabla_pixel(100, 3)
+    interior.setParent(cuerpo)
+    interior.setGeometry(0, 300, 230, 100)
+    exterior.setWidget(cuerpo)
+    exterior.resize(300, 230)
+    exterior.show()
+    aplicacion.processEvents()
+    barra = exterior.verticalScrollBar()
+    barra.setValue(280)
+    interna = interior.verticalScrollBar()
+    limite = interna.minimum() if dy > 0 else interna.maximum()
+    interna.setValue(limite)
+    rueda(interior.viewport(), dy=dy)
+    assert interna.value() == limite
+    assert (280 - barra.value()) * dy > 0
+    exterior.close()
 
 
 def test_rueda_de_tabla_se_consume(aplicacion: QApplication, filtro: Espia) -> None:
-    tabla = QTableWidget(300, 4)
+    tabla = tabla_pixel(300, 4)
     tabla.show()
     aplicacion.processEvents()
-    assert rueda(tabla.viewport(), espiar=filtro) is True
+    assert rueda(tabla.viewport(), dy=-120, espiar=filtro) is True
 
 
 def test_rueda_anima_hasta_el_destino(aplicacion: QApplication, filtro: FiltroScrollSuave) -> None:
-    tabla = QTableWidget(300, 4)
+    tabla = tabla_pixel(300, 4)
     tabla.show()
     aplicacion.processEvents()
     barra = tabla.verticalScrollBar()
@@ -141,7 +166,7 @@ def test_rueda_anima_hasta_el_destino(aplicacion: QApplication, filtro: FiltroSc
 
 
 def test_rueda_acumula_varias_veces(aplicacion: QApplication, filtro: FiltroScrollSuave) -> None:
-    tabla = QTableWidget(300, 4)
+    tabla = tabla_pixel(300, 4)
     tabla.show()
     aplicacion.processEvents()
     barra = tabla.verticalScrollBar()
@@ -153,7 +178,7 @@ def test_rueda_acumula_varias_veces(aplicacion: QApplication, filtro: FiltroScro
 
 
 def test_rueda_se_interrumpe_con_otra(aplicacion: QApplication, filtro: FiltroScrollSuave) -> None:
-    tabla = QTableWidget(300, 4)
+    tabla = tabla_pixel(300, 4)
     tabla.show()
     aplicacion.processEvents()
     barra = tabla.verticalScrollBar()
@@ -169,7 +194,7 @@ def test_rueda_se_interrumpe_con_otra(aplicacion: QApplication, filtro: FiltroSc
 
 
 def test_trackpad_va_directo_sin_animar(aplicacion: QApplication, filtro: FiltroScrollSuave) -> None:
-    tabla = QTableWidget(300, 4)
+    tabla = tabla_pixel(300, 4)
     tabla.show()
     aplicacion.processEvents()
     barra = tabla.verticalScrollBar()
@@ -179,7 +204,7 @@ def test_trackpad_va_directo_sin_animar(aplicacion: QApplication, filtro: Filtro
 
 
 def test_rueda_al_tope_no_pasa_del_rango(aplicacion: QApplication, filtro: FiltroScrollSuave) -> None:
-    tabla = QTableWidget(300, 4)
+    tabla = tabla_pixel(300, 4)
     tabla.show()
     aplicacion.processEvents()
     barra = tabla.verticalScrollBar()
@@ -190,7 +215,7 @@ def test_rueda_al_tope_no_pasa_del_rango(aplicacion: QApplication, filtro: Filtr
 
 
 def test_rueda_al_reves_en_el_tope_no_mueve(aplicacion: QApplication, filtro: FiltroScrollSuave) -> None:
-    tabla = QTableWidget(300, 4)
+    tabla = tabla_pixel(300, 4)
     tabla.show()
     aplicacion.processEvents()
     barra = tabla.verticalScrollBar()
@@ -201,7 +226,7 @@ def test_rueda_al_reves_en_el_tope_no_mueve(aplicacion: QApplication, filtro: Fi
 
 
 def test_rueda_horizontal_sobre_tabla(aplicacion: QApplication, filtro: Espia) -> None:
-    tabla = QTableWidget(4, 60)
+    tabla = tabla_pixel(4, 60)
     tabla.setFixedWidth(300)
     tabla.show()
     aplicacion.processEvents()
@@ -211,7 +236,7 @@ def test_rueda_horizontal_sobre_tabla(aplicacion: QApplication, filtro: Espia) -
 
 
 def test_rueda_con_control_no_se_toca(aplicacion: QApplication, filtro: Espia) -> None:
-    tabla = QTableWidget(300, 4)
+    tabla = tabla_pixel(300, 4)
     tabla.show()
     aplicacion.processEvents()
     assert rueda(tabla.viewport(), modificadores=Qt.KeyboardModifier.ControlModifier, espiar=filtro) is False
@@ -243,7 +268,7 @@ def test_el_filtro_no_consume_el_teclado(aplicacion: QApplication, filtro: Espia
 
     espia_teclado = Espia()
     aplicacion.installEventFilter(espia_teclado)
-    tabla = QTableWidget(50, 3)
+    tabla = tabla_pixel(50, 3)
     tabla.show()
     aplicacion.processEvents()
     for tecla in (Qt.Key.Key_F1, Qt.Key.Key_F3, Qt.Key.Key_Escape, Qt.Key.Key_Down,
@@ -251,3 +276,58 @@ def test_el_filtro_no_consume_el_teclado(aplicacion: QApplication, filtro: Espia
         QCoreApplication.sendEvent(tabla, QKeyEvent(QEvent.Type.KeyPress, tecla, Qt.KeyboardModifier.NoModifier))
     assert vistos
     assert not any(vistos)
+
+
+@pytest.mark.parametrize("sistema,local", [(True, False), (False, True)])
+def test_movimiento_reducido_desplaza_sin_espera(aplicacion, filtro, monkeypatch, sistema, local):
+    from services.preferencias import CLAVE_REDUCIR_ANIMACIONES
+    monkeypatch.setattr("ui.scroll_suave._windows_reduce_animaciones", lambda: sistema)
+    anterior = aplicacion.property(CLAVE_REDUCIR_ANIMACIONES)
+    aplicacion.setProperty(CLAVE_REDUCIR_ANIMACIONES, local)
+    try:
+        tabla = tabla_pixel(300, 4)
+        tabla.show()
+        aplicacion.processEvents()
+        barra = tabla.verticalScrollBar()
+        barra.setValue(200)
+        rueda(tabla.viewport())
+        assert barra.value() == 160
+    finally:
+        aplicacion.setProperty(CLAVE_REDUCIR_ANIMACIONES, anterior)
+
+
+def test_consulta_de_animaciones_windows():
+    from ui.scroll_suave import _windows_reduce_animaciones
+    def desactivadas(accion, reservado, puntero, flags):
+        import ctypes
+        assert accion == 0x1042
+        ctypes.cast(puntero, ctypes.POINTER(ctypes.c_int))[0] = 0
+        return 1
+
+    assert _windows_reduce_animaciones(desactivadas)
+    assert not _windows_reduce_animaciones(lambda *args: 0)
+
+
+def test_configuracion_persiste_movimiento_al_guardar(aplicacion, tmp_path, monkeypatch):
+    from services import preferencias
+    from repositories.comercio_repositorio import ComercioRepositorio
+    from services.gestor_comercio import GestorComercio
+    from views.ventana_configuracion import VentanaConfiguracion
+    monkeypatch.setattr(preferencias, "ARCHIVO_PREFERENCIAS", tmp_path / "preferencias.json")
+    gestor = GestorComercio(ComercioRepositorio(tmp_path / "comercio.db"))
+    gestor.inicializar()
+    gestor.configurar("Kiosco")
+    ventana = VentanaConfiguracion(gestor)
+    anterior = aplicacion.property(preferencias.CLAVE_REDUCIR_ANIMACIONES)
+    try:
+        ventana.swReducirAnimaciones.setChecked(True)
+        assert not preferencias.reducir_animaciones()
+        ventana.ui.btnGuardar.click()
+        assert preferencias.reducir_animaciones()
+        assert aplicacion.property(preferencias.CLAVE_REDUCIR_ANIMACIONES) is True
+        nueva = VentanaConfiguracion(gestor)
+        assert nueva.swReducirAnimaciones.isChecked()
+        nueva.close()
+    finally:
+        ventana.close()
+        aplicacion.setProperty(preferencias.CLAVE_REDUCIR_ANIMACIONES, anterior)

@@ -115,15 +115,18 @@ def test_qss_normal_es_identico(aplicacion: QApplication) -> None:
     assert escala() == ESCALA_NORMAL
 
 
-def test_destildar_modo_tactil_reaplica_la_escala(tmp_path, aplicacion, monkeypatch) -> None:
+def test_login_difiere_cambio_de_escala_hasta_reiniciar(tmp_path, aplicacion, monkeypatch) -> None:
     ruta = tmp_path / "preferencias.json"
     monkeypatch.setattr(preferencias, "ARCHIVO_PREFERENCIAS", ruta)
 
     ventana = _abrir_login()
     try:
         assert escala() == ESCALA_NORMAL
+        qss = aplicacion.styleSheet()
         ventana.chkModoTactil.setChecked(True)
-        assert escala() == preferencias.ESCALA_TACTIL
+        assert escala() == ESCALA_NORMAL
+        assert aplicacion.styleSheet() == qss
+        assert preferencias.escala_modo_tactil(ruta) == preferencias.ESCALA_TACTIL
         ventana.chkModoTactil.setChecked(False)
         assert escala() == ESCALA_NORMAL
     finally:

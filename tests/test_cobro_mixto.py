@@ -286,7 +286,7 @@ def test_la_venta_mixta_guarda_y_muestra_los_pagos(tmp_path, aplicacion):
     assert comprobante.medio_pago_texto == "Efectivo + Débito — 1234"
 
 
-def test_el_ticket_y_el_pdf_muestran_el_desglose_de_pagos(aplicacion):
+def test_el_ticket_muestra_el_desglose_de_pagos(aplicacion):
     venta = Venta()
     producto = Producto(codigo="1001", nombre="Martillo", precio_venta=1000)
     venta.agregar_cantidad(producto, 3)

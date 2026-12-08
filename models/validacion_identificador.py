@@ -7,7 +7,7 @@ PESOS = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
 
 
 def _digito_verificador(primeros_diez: str) -> int:
-    suma = sum(int(digito) * peso for digito, peso in zip(primeros_diez, PESOS))
+    suma = sum(int(digito) * peso for digito, peso in zip(primeros_diez, PESOS, strict=True))
     resto = 11 - (suma % 11)
     if resto == 11:
         return 0

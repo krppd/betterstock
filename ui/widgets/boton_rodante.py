@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PyQt6.QtCore import QElapsedTimer, QRect, QSize, Qt, QTimer
+from PyQt6.QtCore import QElapsedTimer, QRect, QSize, QTimer
 from PyQt6.QtGui import QFontMetrics, QPalette
 from PyQt6.QtWidgets import QPushButton, QStyle, QStyleOptionButton, QStylePainter
 

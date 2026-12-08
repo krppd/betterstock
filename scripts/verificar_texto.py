@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 import tempfile
@@ -66,7 +67,7 @@ PRODUCTOS = (
 )
 
 
-def _ambiente(carpeta: Path):
+def _ambiente(carpeta: Path, datos_extremos: bool = False):
     base = carpeta / "verificacion.db"
     stock = GestorStock(
         ProductoRepositorio(base),
@@ -76,6 +77,12 @@ def _ambiente(carpeta: Path):
     stock.inicializar()
     for producto in PRODUCTOS:
         stock.guardar_producto(producto)
+    if datos_extremos:
+        stock.guardar_producto(Producto(
+            codigo="9999", nombre="Repuesto industrial de nombre largo para mostrador y depósito",
+            categoria="Repuestos", precio_costo=1.0, precio_venta=Producto.PRECIO_MAXIMO,
+            stock_actual=10,
+        ))
     estadisticas = EstadisticasVentas(VentaRepositorio(base))
     estadisticas.inicializar()
     fiado = GestorFiado(ClienteRepositorio(base), CuentaRepositorio(base))
@@ -169,20 +176,49 @@ def _revisar(ventana: QWidget, problemas: list[str], detalle: list[str]) -> None
         _revisar_rodante(rodante, problemas, detalle)
 
 
+def _argumentos(argumentos: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Verifica recortes de texto en pantallas de BetterStock.")
+    parser.add_argument("--minimo", action="store_true", help="usa el tamaño mínimo de cada ventana")
+    parser.add_argument("--tactil", action="store_true", help="activa la escala táctil 1,5 antes de abrir ventanas")
+    parser.add_argument("--dpi-125", action="store_true", help="simula escala Qt de pantalla al 125 %%")
+    parser.add_argument("--datos-extremos", action="store_true", help="incluye nombre largo y precio máximo")
+    return parser.parse_args(argumentos)
+
+
+def _ajustar_tamano(ventana: QWidget, minimo: bool) -> None:
+    if not minimo:
+        ventana.resize(*TAMANO_VENTANA)
+        return
+    ventana.ensurePolished()
+    disposicion = ventana.layout()
+    if disposicion is not None:
+        disposicion.activate()
+    tamano = ventana.minimumSize().expandedTo(ventana.minimumSizeHint())
+    if not tamano.isEmpty():
+        ventana.resize(tamano)
+
+
 def main() -> int:
+    args = _argumentos()
+    if args.dpi_125:
+        os.environ["QT_SCALE_FACTOR"] = "1.25"
     aplicacion = QApplication(sys.argv[:1])
-    aplicar_tema(aplicacion)
+    aplicar_tema(aplicacion, escala=1.5 if args.tactil else 1.0)
+    print(f"escenario: mínimo={args.minimo}, táctil={args.tactil}, "
+          f"escala Qt={os.environ.get('QT_SCALE_FACTOR', 'normal')}, extremos={args.datos_extremos}")
     problemas: list[str] = []
     detalle: list[str] = []
 
     with tempfile.TemporaryDirectory() as temporal:
-        stock, estadisticas, fiado, autenticacion, comercio = _ambiente(Path(temporal))
+        stock, estadisticas, fiado, autenticacion, comercio = _ambiente(Path(temporal), args.datos_extremos)
         ventas, comprobante = _ventas_historicas(stock, estadisticas, fiado)
         ventas.agregar_producto("1001")
         ventas.agregar_producto("1004")
+        if args.datos_extremos:
+            ventas.agregar_producto("9999")
 
         principal = VentanaPrincipal(stock, comercio, estadisticas, None, "cajero", fiado)
-        principal.resize(*TAMANO_VENTANA)
+        _ajustar_tamano(principal, args.minimo)
         principal.show()
         QTest.qWait(1500)
         aplicacion.processEvents()
@@ -190,7 +226,7 @@ def main() -> int:
         _revisar(principal, problemas, detalle)
 
         ventana_ventas = VentanaVentas(ventas, comercio, "cajero", fiado)
-        ventana_ventas.resize(*TAMANO_VENTANA)
+        _ajustar_tamano(ventana_ventas, args.minimo)
         ventana_ventas.show()
         ventana_ventas.al_mostrar()
         QTest.qWait(1500)
@@ -211,9 +247,7 @@ def main() -> int:
         }
         for nombre, constructor in ventanas.items():
             ventana = constructor()
-            # Sin resize la ventana queda con el tamaño por defecto del plugin
-            # de Qt, que en offscreen no alcanza y marca falsos positivos.
-            ventana.resize(*TAMANO_VENTANA)
+            _ajustar_tamano(ventana, args.minimo)
             ventana.show()
             QTest.qWait(1500)
             aplicacion.processEvents()

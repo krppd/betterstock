@@ -58,6 +58,7 @@ from ui.estilos import (
     escala,
     fuente,
 )
+from ui.fluent import color, conectar_tema
 from ui.gestor_tema import obtener_gestor
 from ui.widgets.toast import Fila
 from utils.formato import formatear_cantidad
@@ -198,27 +199,32 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
     def _armar_menu_hamburguesa(self) -> None:
         panel = self.navigationInterface.panel
 
-        self._temporizador_menu = QtCore.QTimer(self)
-        self._temporizador_menu.setSingleShot(True)
-        self._temporizador_menu.setInterval(QApplication.doubleClickInterval())
-        self._temporizador_menu.timeout.connect(panel.toggle)
+        panel.menuButton.clicked.disconnect(panel.toggle)
+        panel.menuButton.clicked.connect(lambda: self._alternar_barra(animar=False))
+        self._ignorar_release_menu = False
+        panel.menuButton.setAccessibleName("Menú de navegación")
+        panel.menuButton.installEventFilter(self)
 
-        def al_doble_click(event) -> None:
-            self._temporizador_menu.stop()
-            if panel.isCollapsed():
-                panel.expand(useAni=True)
-
-        try:
-            panel.menuButton.clicked.disconnect(panel.toggle)
-        except (TypeError, RuntimeError):
-            pass
-        panel.menuButton.clicked.connect(self._temporizador_menu.start)
-        self._btn_menu.mouseDoubleClickEvent = al_doble_click
+    def eventFilter(self, objeto, evento):
+        if objeto is getattr(self, "_btn_menu", None):
+            tipo = evento.type()
+            if tipo == QEvent.Type.MouseButtonPress:
+                self._ignorar_release_menu = False
+            elif tipo == QEvent.Type.MouseButtonDblClick and evento.button() == Qt.MouseButton.LeftButton:
+                self._ignorar_release_menu = True
+                panel = self.navigationInterface.panel
+                if panel.isCollapsed():
+                    panel.expand(useAni=False)
+                return True
+            elif tipo == QEvent.Type.MouseButtonRelease and self._ignorar_release_menu:
+                self._ignorar_release_menu = False
+                return True
+        return super().eventFilter(objeto, evento)
 
     def _preparar_reloj(self) -> None:
         self._reloj = QLabel(self)
         self._reloj.setFont(fuente(TAMANO_SMALL, tabular=True))
-        self._reloj.setStyleSheet("color: rgba(128, 128, 128, 0.85); padding-right: 8px;")
+        conectar_tema(self._repintar_reloj)
         layout = self.titleBar.layout()
         pos = max(0, layout.count() - 1)
         layout.insertWidget(pos, self._reloj)
@@ -229,21 +235,15 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         temporizador.timeout.connect(self._actualizar_reloj)
         temporizador.start()
 
+    def _repintar_reloj(self) -> None:
+        self._reloj.setStyleSheet(f"color: {color('texto_secundario')}; padding-right: 8px;")
+
     def _aplicar_visibilidad_reloj(self) -> None:
         if hasattr(self, "_reloj"):
             self._reloj.setVisible(preferencias.mostrar_reloj())
 
     def _actualizar_reloj(self) -> None:
         self._reloj.setText(QtCore.QDateTime.currentDateTime().toString("dd/MM/yyyy HH:mm"))
-
-    def statusBar(self):
-        class _StatusBarDummy:
-            def __init__(self, reloj: QLabel) -> None:
-                self._reloj = reloj
-
-            def addPermanentWidget(self, w: QWidget) -> None:
-                pass
-        return _StatusBarDummy(self._reloj)
 
     @staticmethod
     def _crear_avatar_comercio(color_fondo: str = "#1E8149", tam: int = 64) -> QPixmap:
@@ -435,9 +435,6 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         oscuro = not isDarkTheme()
         self._aplicar_tema(oscuro)
         preferencias.guardar_modo_oscuro(oscuro)
-
-    def resizeEvent(self, evento: QtCore.QResizeEvent) -> None:
-        super().resizeEvent(evento)
 
     def _marcar_activa(self, nombre: str) -> None:
         if not nombre:

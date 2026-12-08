@@ -56,7 +56,6 @@ CREATE TABLE IF NOT EXISTS comprobantes(
     error_mensaje TEXT DEFAULT '',
     receptor_nombre TEXT DEFAULT '',
     id_cbte_asociado INTEGER,
-    archivo_pdf TEXT DEFAULT '',
     creado_en TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 CREATE TABLE IF NOT EXISTS facturacion_cola(

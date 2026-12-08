@@ -162,7 +162,7 @@ class ServicioCierre:
             return archivo
         except Exception as error:
             mensaje = f"No se pudo guardar la copia de seguridad del cierre: {error}"
-            warnings.warn(mensaje, RuntimeWarning)
+            warnings.warn(mensaje, RuntimeWarning, stacklevel=2)
             print(mensaje, file=sys.stderr)
             return None
 

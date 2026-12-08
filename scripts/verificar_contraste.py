@@ -49,7 +49,7 @@ def _mezclar(frente: str, fondo: str, alfa: float) -> str:
     canales_frente = _componentes(frente)
     canales_fondo = _componentes(fondo)
     mezclado = tuple(
-        round((a * alfa + b * (1 - alfa)) * 255) for a, b in zip(canales_frente, canales_fondo)
+        round((a * alfa + b * (1 - alfa)) * 255) for a, b in zip(canales_frente, canales_fondo, strict=True)
     )
     return "#{:02X}{:02X}{:02X}".format(*mezclado)
 

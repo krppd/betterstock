@@ -51,6 +51,8 @@ class VentanaProductos(QWidget, VentanaBase):
         self._servicio_importacion: ServicioImportacion | None = None
         self.ui = Ui_ProductosForm()
         self.ui.setupUi(self)
+        self.ui.txtBuscar.setAccessibleName("Buscar productos")
+        self.ui.tblProductos.setAccessibleName("Listado de productos")
         self._acomodar_widgets()
         self.ui.tblProductos.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.ui.tblProductos.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)

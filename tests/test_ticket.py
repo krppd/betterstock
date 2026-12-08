@@ -17,11 +17,13 @@ from services.estadisticas_ventas import EstadisticasVentas
 from services.gestor_comercio import GestorComercio
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
-from services.impresion import ErrorImpresion
-from services.ticket import ANCHO_PAPEL, _ascii, _lineas_ticket, _recortar
+from services import preferencias
+from services.impresion import ErrorImpresion, _especificacion, _html_linea
+from services.ticket import ANCHO_PAPEL, _lineas_ticket, _recortar
 from ui.widgets.trabajo_impresion import TrabajoImpresion
 from views import ventana_ventas as modulo_ventana_ventas
 from views.dialogo_ticket import DialogoTicket
+from views.ventana_configuracion import VentanaConfiguracion
 from views.ventana_ventas import VentanaVentas
 
 COMERCIO = Comercio("Kiosco El Talar", "Av. Siempreviva 742", "30-11122233-5", "011-1234-5678")
@@ -128,11 +130,6 @@ def test_el_ticket_se_recorta_al_ancho():
     assert _recortar("un texto bastante largo", 10) == "un text..."
     assert _recortar("corto", 10) == "corto"
     assert _recortar("texto largo", None) == "texto largo"
-
-
-def test_el_texto_del_ticket_sin_tildes_para_la_termica():
-    assert _ascii("Pila AA recargada (COMODÍN)") == "Pila AA recargada (COMODIN)"
-    assert _ascii("Ñandú") == "Nandu"
 
 
 def test_el_ancho_del_papel_son_32_caracteres():
@@ -272,3 +269,55 @@ def test_si_la_impresion_falla_se_avisa_y_no_se_pierde_la_venta(tmp_path, monkey
     assert "registrada" in dialogo.lblAviso.text()
     assert dialogo.btnImprimir.isEnabled()
     _cerrar(dialogo)
+
+def test_el_ticket_de_80mm_usa_48_caracteres():
+    ancho = _especificacion("80mm").caracteres
+    assert ancho == 48
+    lineas = _lineas_ticket(_venta(), ancho=ancho)
+    assert ("=" * 48, "centro") in lineas
+    encabezado = next(texto for texto, _ in lineas if texto.startswith("CANTIDAD"))
+    assert len(encabezado) == 48
+    assert encabezado.endswith("SUBTOTAL")
+
+
+def test_total_destacado_con_importe_alineado_a_la_derecha():
+    linea = next(fila for fila in _lineas_ticket(_venta()) if fila[0].startswith("TOTAL"))
+    especificacion = _especificacion("58mm")
+    html = _html_linea(*linea, especificacion)
+    assert "<td><b>TOTAL</b></td>" in html
+    assert f'<td align="right"><b>$ {_venta().total:.2f}</b></td>' in html
+    assert f"font-size: {especificacion.titulo_pt}pt" in html
+
+
+def test_papel_ticket_persiste_y_respeta_otras_preferencias(tmp_path):
+    ruta = tmp_path / "preferencias.json"
+    assert preferencias.papel_ticket(ruta) == "58mm"
+    preferencias.guardar_modo_tactil(True, ruta)
+    for papel in ("80mm", "a4", "58mm"):
+        assert preferencias.guardar_papel_ticket(papel, ruta)
+        assert preferencias.papel_ticket(ruta) == papel
+    assert preferencias.modo_tactil(ruta)
+
+
+def test_configuracion_persiste_el_papel_solo_al_guardar(tmp_path):
+    gestor = GestorComercio(ComercioRepositorio(tmp_path / "comercio.db"))
+    gestor.inicializar()
+    gestor.configurar("Kiosco")
+    ventana = VentanaConfiguracion(gestor)
+    combo = ventana.cmbPapelTicket
+    assert combo.currentData() == "58mm"
+    combo.setCurrentIndex(combo.findData("80mm"))
+    assert preferencias.papel_ticket() == "58mm"
+    ventana.ui.btnGuardar.click()
+    assert ventana.result() == QDialog.DialogCode.Accepted
+    assert preferencias.papel_ticket() == "80mm"
+    nueva = VentanaConfiguracion(gestor)
+    assert nueva.cmbPapelTicket.currentData() == "80mm"
+    _cerrar(nueva)
+    _cerrar(ventana)
+
+
+def test_las_columnas_no_dependen_de_dos_espacios_ni_separan_productos():
+    assert '<td align="right">$1.00</td>' in _html_linea("IVA 21% $1.00", "izq")
+    assert "<table" not in _html_linea("Cable  $10.00", "negrita")
+    assert "<table" not in _html_linea("  3 x $123456.00", "izq")

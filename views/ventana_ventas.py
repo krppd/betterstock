@@ -1,16 +1,14 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable
 from datetime import date
 
-from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QKeySequence, QShortcut
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QFrame,
-    QGraphicsOpacityEffect,
     QHBoxLayout,
     QInputDialog,
     QScrollArea,
@@ -36,14 +34,13 @@ from services.gestor_ventas import GestorVentas
 from services.impresion import imprimir_ticket
 from qfluentwidgets import BodyLabel, LineEdit, PrimaryPushButton, PushButton, TableWidget
 from ui.estilos import (
-    AMBAR_TEXTO,
     TAMANO_BODY,
     TAMANO_DISPLAY,
     TAMANO_SMALL,
-    VERDE_TEXTO,
     escala,
     fuente,
 )
+from ui.fluent import color, conectar_tema
 from ui.tema import medida
 from ui.widgets.etiqueta_rodante import EtiquetaRodante
 from ui.widgets.trabajo_impresion import TrabajoImpresion
@@ -53,9 +50,6 @@ from views.dialogo_ticket import DialogoTicket
 from views.ventana_base import VentanaBase
 from views.ventana_cobro import VentanaCobro
 from views.ventana_detalle_venta import VentanaDetalleVenta
-
-COLOR_COMODIN = AMBAR_TEXTO
-
 
 class _BarraAcciones(QWidget):
     """Barra nativa de acciones de venta (reemplaza el QQuickWidget QML)."""
@@ -76,7 +70,6 @@ class _BarraAcciones(QWidget):
         super().__init__(parent)
         self._alto_accion = round(medida("alto_boton") * escala())
         self._alto_cobrar = round(medida("alto_cobrar") * escala())
-        self._animaciones: dict[str, QPropertyAnimation] = {}
         self._textos: dict[str, tuple[str, str]] = {}
         self._botones: dict[str, PushButton] = {}
 
@@ -101,8 +94,7 @@ class _BarraAcciones(QWidget):
             boton.setFixedHeight(self._alto_accion)
             boton.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             boton.setToolTip(f"{texto} ({atajo})")
-            boton.clicked.connect(
-                lambda _=False, n=nombre, s=senal: self._al_clicar(n, s))
+            boton.clicked.connect(lambda _=False, s=senal: getattr(self, s).emit())
             self._fila.addWidget(boton, 1)
             self._botones[nombre] = boton
             self._textos[nombre] = (texto, atajo)
@@ -122,17 +114,9 @@ class _BarraAcciones(QWidget):
         self.cobrar.setFont(fuente(TAMANO_BODY, negrita=True))
         self.cobrar.setFixedHeight(self._alto_cobrar)
         self.cobrar.setToolTip("Cobrar venta (Ctrl+Enter)")
-        self.cobrar.clicked.connect(self._al_cobrar)
+        self.cobrar.clicked.connect(lambda: self.cobrarPedido.emit())
         layout.addWidget(self.cobrar)
         self._ajustar_atajos()
-
-    def _al_clicar(self, nombre: str, senal: str) -> None:
-        self.pulsar(nombre)
-        getattr(self, senal).emit()
-
-    def _al_cobrar(self) -> None:
-        self.pulsar("accionCobrar")
-        self.cobrarPedido.emit()
 
     def _ajustar_atajos(self) -> None:
         contenido = max(self._scroll.viewport().width(),
@@ -164,36 +148,6 @@ class _BarraAcciones(QWidget):
     def showEvent(self, evento) -> None:
         super().showEvent(evento)
         self._ajustar_atajos()
-
-    def pulsar(self, nombre: str, destello: bool = False) -> None:
-        boton = self._botones.get(nombre)
-        if boton is None and nombre == "accionCobrar":
-            boton = self.cobrar
-        if boton is None:
-            return
-        anterior = self._animaciones.pop(nombre, None)
-        if anterior is not None:
-            anterior.stop()
-            anterior.deleteLater()
-        efecto = QGraphicsOpacityEffect(boton)
-        boton.setGraphicsEffect(efecto)
-        animacion = QPropertyAnimation(efecto, b"opacity")
-        animacion.setDuration(260 if destello else 140)
-        animacion.setEasingCurve(QEasingCurve.Type.OutQuad)
-        animacion.setKeyValueAt(0.0, 1.0)
-        animacion.setKeyValueAt(0.5, 0.4 if destello else 0.65)
-        animacion.setKeyValueAt(1.0, 1.0)
-        animacion.finished.connect(lambda: _quitar_efecto(boton))
-        self._animaciones[nombre] = animacion
-        animacion.start()
-
-
-def _quitar_efecto(boton: QWidget) -> None:
-    try:
-        boton.setGraphicsEffect(None)
-    except RuntimeError:
-        pass
-
 
 class _UiCompat:
     def __init__(self, owner) -> None:
@@ -232,25 +186,24 @@ class VentanaVentas(QWidget, VentanaBase):
         self.ui.txtCodigoBarras.returnPressed.connect(self.agregar_producto)
         self.ui.btnQuitar.clicked.connect(self.quitar)
         self.ui.btnComodin.clicked.connect(self.agregar_comodin)
-        self._total_anterior = 0.0
         self._barra = _BarraAcciones(self)
         self._barra.descuentoPedido.connect(self.descuento_global)
         self._barra.recargoPedido.connect(self.recargo)
         self._barra.comprobantePedido.connect(self.ver_ultimo_comprobante)
         self._barra.cobrarPedido.connect(self.cobrar_venta)
         self.ui.lyBarraAcciones.addWidget(self._barra)
-        for secuencia, metodo, nombre in (
-            ("Alt+D", self.descuento_global, "accionDescuento"),
-            ("Alt+R", self.recargo, "accionRecargo"),
-            ("Alt+E", self.ver_ultimo_comprobante, "accionComprobante"),
+        for secuencia, metodo in (
+            ("Alt+D", self.descuento_global),
+            ("Alt+R", self.recargo),
+            ("Alt+E", self.ver_ultimo_comprobante),
         ):
             atajo = QShortcut(QKeySequence(secuencia), self)
-            atajo.activated.connect(lambda m=metodo, n=nombre: self._disparar_accion(m, n))
+            atajo.activated.connect(metodo)
         atajo_quitar = QShortcut(QKeySequence("Alt+C"), self)
         atajo_quitar.activated.connect(self.quitar)
         for secuencia in ("Ctrl+Return", "Ctrl+Enter"):
             atajo = QShortcut(QKeySequence(secuencia), self)
-            atajo.activated.connect(lambda: self._disparar_accion(self.cobrar_venta, "accionCobrar"))
+            atajo.activated.connect(self.cobrar_venta)
         atajo_comodin = QShortcut(QKeySequence("Alt+O"), self)
         atajo_comodin.activated.connect(self.agregar_comodin)
 
@@ -263,6 +216,8 @@ class VentanaVentas(QWidget, VentanaBase):
         self.lblCodigo = BodyLabel("Código de Barras:", self)
         self.txtCodigoBarras = LineEdit(self)
         self.txtCodigoBarras.setObjectName("txtCodigoBarras")
+        self.txtCodigoBarras.setAccessibleName("Código de barras")
+        self.lblCodigo.setBuddy(self.txtCodigoBarras)
         self.txtCodigoBarras.setToolTip(
             "Escaneá el código o escribí 3*1001 para agregar 3 unidades")
         self.btnAgregar = PushButton("&Agregar", self)
@@ -282,6 +237,7 @@ class VentanaVentas(QWidget, VentanaBase):
 
         self.tblVentas = TableWidget(self)
         self.tblVentas.setObjectName("tblVentas")
+        self.tblVentas.setAccessibleName("Productos de la venta")
         self.tblVentas.setColumnCount(5)
         headers = ["Código", "Nombre", "Precio Venta", "Cantidad", "Subtotal"]
         for i, header in enumerate(headers):
@@ -299,9 +255,9 @@ class VentanaVentas(QWidget, VentanaBase):
         self.lblTotalTxt.setObjectName("lblTotalTxt")
         self.lblTotal = EtiquetaRodante(parent=self)
         self.lblTotal.setFont(fuente(TAMANO_DISPLAY, negrita=True, tabular=True))
-        self.lblTotal.setStyleSheet(f"color: {VERDE_TEXTO};")
         self.lblTotal.setObjectName("lblTotal")
         self.lblTotal.setText("$ 0,00")
+        self.lblTotal.setMinimumHeight(self.lblTotal.sizeHint().height())
         self.horizontalLayout_2.addWidget(self.lblTotalTxt)
         self.horizontalLayout_2.addWidget(self.lblTotal)
         spacer = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
@@ -314,6 +270,17 @@ class VentanaVentas(QWidget, VentanaBase):
         layout_principal.addLayout(self.lyBarraAcciones)
 
         self.ui = _UiCompat(self)
+        conectar_tema(self._repintar_tema)
+
+    def _repintar_tema(self) -> None:
+        self.lblTotal.setStyleSheet(f"color: {color('exito')};")
+        # Sólo los comodines llevan color propio. No reconstruir la selección.
+        alerta = QColor(color("alerta"))
+        for fila in range(self.tblVentas.rowCount()):
+            for columna in range(self.tblVentas.columnCount()):
+                item = self.tblVentas.item(fila, columna)
+                if item is not None and item.data(Qt.ItemDataRole.ForegroundRole) is not None:
+                    item.setForeground(alerta)
 
     def al_mostrar(self) -> None:
         self.actualizar_tabla_y_total()
@@ -321,13 +288,6 @@ class VentanaVentas(QWidget, VentanaBase):
 
     def _usuario_actual(self) -> str:
         return self._usuario_actual_nombre
-
-    def _disparar_accion(self, metodo: Callable[[], None], nombre: str) -> None:
-        metodo()
-        self._barra.pulsar(nombre)
-
-    def _destellar_cobrar(self) -> None:
-        self._barra.pulsar("accionCobrar", destello=True)
 
     def ver_ultimo_comprobante(self) -> None:
         if self._ultimo_comprobante is None:
@@ -403,15 +363,12 @@ class VentanaVentas(QWidget, VentanaBase):
                 nombre += f" (-{i.descuento:g}%)"
             filas.append([i.codigo, nombre, formatear_dinero(i.precio_unitario),
                           formatear_cantidad(i.cantidad), formatear_dinero(i.subtotal)])
-            colores.append(COLOR_COMODIN if i.es_comodin else None)
+            colores.append(color("alerta") if i.es_comodin else None)
         self.llenar_tabla(self.ui.tblVentas, filas, colores)
         total = formatear_dinero(venta.total)
         if venta.descuento_global or venta.recargo:
             total += f"  (subtotal {formatear_dinero(venta.subtotal)})"
         self.ui.lblTotal.mostrar(total)
-        if self._total_anterior <= 0 < venta.total:
-            self._destellar_cobrar()
-        self._total_anterior = venta.total
 
     def _pedir_porcentaje(self, titulo: str, texto: str, valor: float = 0.0) -> float | None:
         porcentaje, aceptado = QInputDialog.getDouble(

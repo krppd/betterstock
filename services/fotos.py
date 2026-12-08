@@ -97,7 +97,7 @@ class ProveedorOpenFoodFacts(ProveedorFotos):
         try:
             valor = json.loads(datos.decode("utf-8"))
         except ValueError as error:
-            raise ErrorFoto(f"Respuesta inválida del servidor: {error}")
+            raise ErrorFoto(f"Respuesta inválida del servidor: {error}") from error
         if not isinstance(valor, dict):
             raise ErrorFoto("Respuesta inválida del servidor.")
         return valor
@@ -121,7 +121,7 @@ def descargar_bytes(url: str) -> bytes:
     except ErrorFoto:
         raise
     except Exception as error:
-        raise ErrorFoto(f"No se pudo descargar la imagen: {error}")
+        raise ErrorFoto(f"No se pudo descargar la imagen: {error}") from error
     if len(datos) > MAX_BYTES:
         raise ErrorFoto("La imagen es muy pesada (más de 5 MB).")
     if not datos:
@@ -151,8 +151,8 @@ def guardar_bytes(datos: bytes, codigo: str, destino: Path | None = None) -> Pat
         imagen = Image.open(io.BytesIO(datos))
         imagen.verify()
         imagen = Image.open(io.BytesIO(datos)).convert("RGB")
-    except Exception:
-        raise ErrorFoto("El archivo no es una imagen válida.")
+    except Exception as error:
+        raise ErrorFoto("El archivo no es una imagen válida.") from error
     imagen.thumbnail((LADO_MAXIMO, LADO_MAXIMO))
     destino = destino if destino is not None else DIR_FOTOS
     destino.mkdir(parents=True, exist_ok=True)

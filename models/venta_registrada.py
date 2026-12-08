@@ -273,7 +273,7 @@ def leer_detalle(texto: str) -> list[RenglonVenta]:
             try:
                 return _leer_detalle_legado(texto)
             except ValueError:
-                raise error_json
+                raise error_json from None
     return _leer_detalle_legado(texto)
 
 

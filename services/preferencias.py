@@ -8,9 +8,16 @@ from config import DATA_DIR
 ARCHIVO_PREFERENCIAS: Path = DATA_DIR / "preferencias.json"
 CLAVE_MODO_TACTIL = "modo_tactil"
 CLAVE_MODO_OSCURO = "modo_oscuro"
+CLAVE_REDUCIR_ANIMACIONES = "reducir_animaciones"
 CLAVE_MOSTRAR_RELOJ = "mostrar_reloj"
 CLAVE_POSICION_MENU = "posicion_menu"
 CLAVE_FOTOS_EN_LINEA = "fotos_en_linea"
+CLAVE_PAPEL_TICKET = "papel_ticket"
+PAPEL_TICKET_58MM = "58mm"
+PAPEL_TICKET_80MM = "80mm"
+PAPEL_TICKET_A4 = "a4"
+PAPELES_TICKET = (PAPEL_TICKET_58MM, PAPEL_TICKET_80MM, PAPEL_TICKET_A4)
+PAPEL_TICKET_POR_DEFECTO = PAPEL_TICKET_58MM
 POSICION_IZQUIERDA = "izquierda"
 POSICION_DERECHA = "derecha"
 ESCALA_NORMAL = 1.0
@@ -61,6 +68,16 @@ def guardar_modo_oscuro(activo: bool, ruta: Path | None = None) -> bool:
     return guardar(datos, ruta)
 
 
+def reducir_animaciones(ruta: Path | None = None) -> bool:
+    return leer(ruta).get(CLAVE_REDUCIR_ANIMACIONES, False) is True
+
+
+def guardar_reducir_animaciones(activo: bool, ruta: Path | None = None) -> bool:
+    datos = leer(ruta)
+    datos[CLAVE_REDUCIR_ANIMACIONES] = bool(activo)
+    return guardar(datos, ruta)
+
+
 def mostrar_reloj(ruta: Path | None = None) -> bool:
     return bool(leer(ruta).get(CLAVE_MOSTRAR_RELOJ, True))
 
@@ -78,6 +95,19 @@ def fotos_en_linea(ruta: Path | None = None) -> bool:
 def guardar_fotos_en_linea(activo: bool, ruta: Path | None = None) -> bool:
     datos = leer(ruta)
     datos[CLAVE_FOTOS_EN_LINEA] = bool(activo)
+    return guardar(datos, ruta)
+
+
+def papel_ticket(ruta: Path | None = None) -> str:
+    valor = str(leer(ruta).get(CLAVE_PAPEL_TICKET, ""))
+    return valor if valor in PAPELES_TICKET else PAPEL_TICKET_POR_DEFECTO
+
+
+def guardar_papel_ticket(valor: str, ruta: Path | None = None) -> bool:
+    if valor not in PAPELES_TICKET:
+        raise ValueError(f"Papel de ticket desconocido: {valor!r}.")
+    datos = leer(ruta)
+    datos[CLAVE_PAPEL_TICKET] = valor
     return guardar(datos, ruta)
 
 

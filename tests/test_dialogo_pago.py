@@ -9,7 +9,6 @@ from repositories.cliente_repositorio import ClienteRepositorio
 from repositories.cuenta_repositorio import CuentaRepositorio
 from services import preferencias
 from services.gestor_fiado import GestorFiado
-from utils.formato import formatear_dinero
 from views.dialogo_pago import DialogoPago
 
 HOY = date.today()

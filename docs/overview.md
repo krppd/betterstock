@@ -38,9 +38,8 @@ has a single administrator account.
 
 ## Limits
 
-The free plan allows up to 50 products and one year (365 days) of statistics.
-Imports are not limited. The limits live in `services/planes.py` and are
-enforced when a product is added and when a statistics period is chosen.
+The free edition has no plan-imposed cap on products, product imports, or the
+statistics period.
 
 ## Development
 
@@ -51,10 +50,10 @@ python -m pip install -r requirements-dev.txt
 python -m pytest tests/ -q -p no:randomly
 ```
 
-To regenerate the classes in `ui/generated/`, use `python scripts/regenerar_ui.py`
-instead of calling `pyuic6` directly: the Fluent conversion of the generated
-files is hand-written and `pyuic6` does not reproduce it, so the script leaves
-those files alone. Do not edit generated files by hand.
+Qt Designer files are layout references for the five existing Fluent screens.
+Their corresponding classes in `ui/generated/` are maintained by hand.
+See [Editing the UI](../README.md#editing-the-ui) for the per-file map and the
+supported regeneration workflow for Qt-only screens.
 
 ## Portability
 

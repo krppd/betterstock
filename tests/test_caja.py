@@ -286,10 +286,10 @@ def test_turno_descuenta(servicio_turnos, servicio_caja, ventas, reloj):
 
 
 def test_ui_desglose_en_ventana_cierre(servicio_cierre, servicio_caja, ventas, monkeypatch):
-    from PyQt6.QtWidgets import QApplication, QPushButton, QTableWidget, QWidget
+    from PyQt6.QtWidgets import QApplication, QPushButton, QWidget
     from views.ventana_cierre import VentanaCierre
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
 
     _crear_venta_efectivo(ventas, HOY, "10:00:00", 1000.0)
     servicio_caja.registrar(
@@ -353,7 +353,7 @@ def test_sidebar_boton_dice_caja(tmp_path):
     from repositories.movimiento_repositorio import MovimientoRepositorio
     from repositories.categoria_repositorio import CategoriaRepositorio
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
     base = ruta_db(tmp_path / "datos" / "betterstock.db")
     conectar(base).close()
     stock = GestorStock(
@@ -374,10 +374,10 @@ def test_sidebar_boton_dice_caja(tmp_path):
 
 
 def test_ui_caja_con_turnos_unifica_movimientos_y_egreso(servicio_turnos, servicio_cierre, servicio_caja, ventas, reloj):
-    from PyQt6.QtWidgets import QApplication, QPushButton, QTableWidget, QWidget
+    from PyQt6.QtWidgets import QApplication, QPushButton, QWidget
     from views.ventana_caja import VentanaCaja
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
 
     reloj.set(datetime(2026, 11, 7, 8, 0, 0))
     turno = servicio_turnos.abrir(fondo_inicial=500.0, usuario="cajero")
@@ -449,7 +449,7 @@ def test_cerrar_sin_confirmar_no_guarda(monkeypatch, servicio_cierre, servicio_c
     from views.ventana_caja import VentanaCaja
     from views.dialogo_cerrar_caja import DialogoCerrarCaja
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
     ventana = VentanaCaja(servicio_cierre, caja=servicio_caja)
     ventana.ui.dateDia.setDate(HOY)
     ventana.recalcular()
@@ -467,7 +467,7 @@ def test_cerrar_confirmando_guarda_con_notas(monkeypatch, servicio_cierre, servi
     from views.ventana_caja import VentanaCaja
     from views.dialogo_cerrar_caja import DialogoCerrarCaja
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
     ventana = VentanaCaja(servicio_cierre, caja=servicio_caja)
     ventana.ui.dateDia.setDate(HOY)
     ventana.recalcular()
@@ -492,7 +492,7 @@ def test_dia_cerrado_bloquea_egreso_ingreso_anular(servicio_cierre, servicio_caj
     from PyQt6.QtWidgets import QApplication
     from views.ventana_caja import VentanaCaja
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
     servicio_cierre.cerrar(HOY, efectivo_declarado=0.0, notas="Cierre previo")
 
     ventana = VentanaCaja(servicio_cierre, caja=servicio_caja)
@@ -519,7 +519,7 @@ def test_dialogo_cerrar_caja_ciego_y_admin():
     from PyQt6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
     from views.dialogo_cerrar_caja import DialogoCerrarCaja
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
 
     dlg_admin = DialogoCerrarCaja(declarado=100.0, esperado=100.0, ciego=False)
     assert dlg_admin.findChild(QLineEdit, "txtNotasCierre") is not None
@@ -535,7 +535,7 @@ def test_click_en_tarjeta_selecciona(servicio_cierre, servicio_caja):
     from PyQt6.QtWidgets import QApplication
     from views.ventana_caja import VentanaCaja
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
 
     servicio_caja.registrar(
         tipo=CajaMovimiento.TIPO_EGRESO, concepto="Flete 1", importe=100.0, fecha=HOY, hora="10:00:00"
@@ -571,7 +571,7 @@ def test_anular_usa_tarjeta(monkeypatch, servicio_cierre, servicio_caja, codigos
     from views.ventana_caja import VentanaCaja
     from views.dialogo_anulacion import DialogoAnulacion
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
     mov = servicio_caja.registrar(
         tipo=CajaMovimiento.TIPO_EGRESO, concepto="Gasto extra", importe=350.0, fecha=HOY, hora="12:00:00"
     )
@@ -615,7 +615,7 @@ def test_historial_renderiza_tarjetas(servicio_cierre, servicio_caja):
     from views.ventana_caja import VentanaCaja
     from views.tarjeta_caja import TarjetaHistorialCierre
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
 
     servicio_cierre.cerrar(HOY, efectivo_declarado=5000.0, notas="Cuadre perfecto", usuario="supervisor")
 
@@ -635,7 +635,7 @@ def test_paneles_lado_a_lado_y_fusion_resumen(servicio_cierre, servicio_caja, se
     from PyQt6.QtWidgets import QApplication
     from views.ventana_caja import VentanaCaja
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
 
     ventana = VentanaCaja(
         servicio_cierre, usuario="admin", permiso="administrador",
@@ -680,7 +680,7 @@ def test_historial_muestra_ultimos_cuatro(servicio_cierre, servicio_caja):
     from PyQt6.QtWidgets import QApplication
     from views.ventana_caja import VentanaCaja
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
     for i in range(6):
         dia = HOY - timedelta(days=i)
         servicio_cierre.cerrar(dia, efectivo_declarado=1000.0 * (i + 1), usuario=f"user_{i}")
@@ -695,7 +695,7 @@ def test_alturas_autoajustables_vacio_vs_many(servicio_cierre, servicio_caja):
     from PyQt6.QtWidgets import QApplication
     from views.ventana_caja import VentanaCaja
 
-    app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
 
     v0 = VentanaCaja(servicio_cierre, caja=servicio_caja)
     v0.ui.dateDia.setDate(HOY)

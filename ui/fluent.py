@@ -9,53 +9,55 @@ Uso:
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+from types import MethodType
+from weakref import WeakMethod
+
+from PyQt6.QtCore import QObject
 from qfluentwidgets import isDarkTheme, qconfig
 
+from ui.tema import COLORES, COLORES_OSCUROS
 
+
+# Conserva los nombres de Fluent; toma el valor base de los tokens de la app.
+_ALIAS = {
+    "texto": "texto",
+    "texto_suave": "texto_secundario",
+    "texto_secundario": "texto_secundario",
+    "fondo": "blanco",
+    "fondo_suave": "fondo_suave",
+    "fondo_tarjeta": "blanco",
+    "borde": "borde_suave",
+    "borde_suave": "borde_suave",
+    "acento": "acento_fluent",
+    "primario": "acento_fluent",
+    "exito": "acento_esmeralda",
+    "error": "rojo_texto",
+    "alerta": "ambar_texto",
+    "pastilla_positiva": "pastilla_positiva",
+    "pastilla_negativa": "pastilla_negativa",
+    "pastilla_alerta": "pastilla_alerta",
+    "gris_medio": "gris_medio",
+    "gris_apagado": "gris_apagado",
+    "gris_linea": "gris_linea",
+}
+
+# Los roles con una superficie o contraste diferente conservan su tono propio.
 CLARO = {
-    "texto": "#1A1A1A",
-    "texto_suave": "#6B7280",
-    "texto_secundario": "#6B7280",
-    "fondo": "#FFFFFF",
-    "fondo_suave": "#F8FAFC",
-    "fondo_tarjeta": "#FFFFFF",
-    "borde": "#E2E8F0",
-    "borde_suave": "#E2E8F0",
-    "acento": "#2DBC66",
-    "primario": "#2DBC66",
-    "exito": "#15803D",
-    "error": "#B42318",
-    "alerta": "#B26A00",
+    **{nombre: COLORES[token] for nombre, token in _ALIAS.items()},
     "informacion": "#0284C7",
-    "pastilla_positiva": "#DCFCE7",
-    "pastilla_negativa": "#FEE2E2",
-    "pastilla_alerta": "#FEF3C7",
-    "gris_medio": "#64748B",
-    "gris_apagado": "#94A3B8",
-    "gris_linea": "#475569",
 }
 
 OSCURO = {
-    "texto": "#E6E6E6",
-    "texto_suave": "#B3B3B3",
+    **{nombre: COLORES_OSCUROS.get(token, COLORES[token]) for nombre, token in _ALIAS.items()},
     "texto_secundario": "#A0A0A0",
     "fondo": "#181818",
     "fondo_suave": "#1F1F1F",
     "fondo_tarjeta": "#232323",
     "borde": "#3A3A3A",
-    "borde_suave": "#333333",
-    "acento": "#4FE389",
-    "primario": "#4FE389",
-    "exito": "#4CAF50",
-    "error": "#FF6B6B",
-    "alerta": "#FFB74D",
     "informacion": "#64B5F6",
-    "pastilla_positiva": "rgba(76, 175, 80, 0.22)",
-    "pastilla_negativa": "rgba(255, 107, 107, 0.22)",
-    "pastilla_alerta": "rgba(255, 183, 77, 0.22)",
     "gris_medio": "#9CA3AF",
     "gris_apagado": "#6B7280",
-    "gris_linea": "#6B7280",
 }
 
 
@@ -78,13 +80,28 @@ def color(nombre: str) -> str:
     return nombre
 
 
-def conectar_tema(callback) -> None:
-    """Llama `callback` ahora y cada vez que cambia el tema Fluent."""
-    try:
+def conectar_tema(callback: Callable[[], None]) -> None:
+    """Aplica el tema y sus cambios sin extender la vida del dueño del método."""
+    callback()
+    if not isinstance(callback, MethodType):
         qconfig.themeChanged.connect(lambda *_: callback())
-    except Exception:
-        pass
-    try:
-        callback()
-    except Exception:
-        pass
+        return
+
+    conexion = None
+
+    def desconectar(*_) -> None:
+        nonlocal conexion
+        if conexion is not None:
+            QObject.disconnect(conexion)
+            conexion = None
+
+    referencia = WeakMethod(callback, desconectar)
+
+    def aplicar(*_) -> None:
+        metodo = referencia()
+        if metodo is not None:
+            metodo()
+
+    conexion = qconfig.themeChanged.connect(aplicar)
+    if isinstance(callback.__self__, QObject):
+        callback.__self__.destroyed.connect(desconectar)

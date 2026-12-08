@@ -5,9 +5,8 @@ from collections.abc import Callable, Sequence
 
 from PyQt6.QtCore import pyqtBoundSignal
 from PyQt6.QtGui import QBrush, QColor
-from PyQt6.QtWidgets import (QAbstractItemView, QFileDialog, QHeaderView, QMessageBox, QTableWidget, QTableWidgetItem, QWidget)
+from PyQt6.QtWidgets import (QAbstractItemView, QHeaderView, QMessageBox, QTableWidget, QTableWidgetItem, QWidget)
 
-from config import OUTPUT_DIR
 from ui.estilos import TAMANO_SMALL, fuente
 from ui.widgets.toast import Fila, HostAvisos
 from ui.widgets.toast.cola import ICONO_AUTO
@@ -79,7 +78,7 @@ class VentanaBase:
         )
         return respuesta == QMessageBox.StandardButton.Yes
 
-    def elegir(self, titulo: str, mensaje: str, opciones: Sequence[tuple[str, str, str]]) -> str:
+    def elegir(self, titulo: str, mensaje: str, opciones: Sequence[tuple[str, str, str]]) -> str | None:
         roles = {
             "aceptar": QMessageBox.ButtonRole.AcceptRole,
             "rechazar": QMessageBox.ButtonRole.RejectRole,
@@ -91,15 +90,17 @@ class VentanaBase:
         dialogo.setWindowTitle(titulo)
         dialogo.setText(mensaje)
         dialogo.setIcon(QMessageBox.Icon.Warning)
+        claves_por_boton = {}
+        cancelar = None
         for clave, etiqueta, rol in opciones:
-            dialogo.addButton(etiqueta, roles[rol])
+            boton = dialogo.addButton(etiqueta, roles[rol])
+            claves_por_boton[boton] = clave
+            if rol == "rechazar" and cancelar is None:
+                cancelar = clave
+                dialogo.setEscapeButton(boton)
 
         dialogo.exec()
-        elegido = dialogo.clickedButton()
-        for clave, etiqueta, _ in opciones:
-            if elegido is not None and elegido.text() == etiqueta:
-                return clave
-        return opciones[0][0]
+        return claves_por_boton.get(dialogo.clickedButton(), cancelar)
 
     @staticmethod
     def reconectar(senal: pyqtBoundSignal, receptor: Callable[[], None]) -> None:
@@ -110,12 +111,14 @@ class VentanaBase:
         senal.connect(receptor)
 
     @staticmethod
-    def estirar_columnas(tabla: QTableWidget) -> None:
-        """Hace que las columnas de ``tabla`` se repartan todo el ancho disponible."""
+    def estirar_columnas(tabla: QTableWidget, columnas_compactas: Sequence[int] = ()) -> None:
+        """Reparte el ancho sobrante entre columnas que no se ajustan a su contenido."""
         tabla.setAlternatingRowColors(True)
         encabezado = tabla.horizontalHeader()
         encabezado.setStretchLastSection(False)
         encabezado.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        for columna in columnas_compactas:
+            encabezado.setSectionResizeMode(columna, QHeaderView.ResizeMode.ResizeToContents)
 
     @staticmethod
     def llenar_tabla(

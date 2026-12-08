@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor, QFont
+from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
+    ComboBox,
     FluentIcon as FIF,
     LineEdit,
     PrimaryPushButton,
@@ -40,13 +41,22 @@ from services.gestor_anulaciones import MENSAJE_SIN_SERVICIO, GestorAnulaciones
 from services.gestor_comercio import GestorComercio
 from services.impresion import imprimir_codigo_anulacion
 from services.preferencias import (
+    CLAVE_REDUCIR_ANIMACIONES,
+    PAPEL_TICKET_58MM,
+    PAPEL_TICKET_80MM,
+    PAPEL_TICKET_A4,
     fotos_en_linea,
     guardar_fotos_en_linea,
     guardar_modo_oscuro,
     guardar_mostrar_reloj,
+    guardar_papel_ticket,
     guardar_posicion_menu,
+    guardar_reducir_animaciones,
+    reducir_animaciones,
     mostrar_reloj,
+    papel_ticket,
 )
+from ui.estilos import fuente
 from ui.fluent import CLARO, OSCURO
 from ui.widgets.trabajo_impresion import TrabajoImpresion
 from views.dialogo_password import DialogoCambiarPassword
@@ -107,18 +117,24 @@ class _UiConfiguracion:
         self.lblNombre.setObjectName("lblNombre")
         self.txtNombre = LineEdit(ventana)
         self.txtNombre.setObjectName("txtNombre")
+        self.lblNombre.setBuddy(self.txtNombre)
+        self.txtNombre.setAccessibleName(self.lblNombre.text())
         self.txtNombre.setPlaceholderText("Ej: verdulería de barrio")
 
         self.lblDireccion = BodyLabel("Dirección", ventana)
         self.lblDireccion.setObjectName("lblDireccion")
         self.txtDireccion = LineEdit(ventana)
         self.txtDireccion.setObjectName("txtDireccion")
+        self.lblDireccion.setBuddy(self.txtDireccion)
+        self.txtDireccion.setAccessibleName(self.lblDireccion.text())
         self.txtDireccion.setPlaceholderText("Ej: artube 1232")
 
         self.lblCampoCuit = BodyLabel("CUIT", ventana)
         self.lblCampoCuit.setObjectName("lblCampoCuit")
         self.txtCuit = LineEdit(ventana)
         self.txtCuit.setObjectName("txtCuit")
+        self.lblCampoCuit.setBuddy(self.txtCuit)
+        self.txtCuit.setAccessibleName(self.lblCampoCuit.text())
         self.txtCuit.setPlaceholderText("Ej: 30-12345678-9")
         self.lblCuit = BodyLabel("", ventana)
         self.lblCuit.setObjectName("lblCuit")
@@ -129,6 +145,8 @@ class _UiConfiguracion:
         self.lblTelefono.setObjectName("lblTelefono")
         self.txtTelefono = LineEdit(ventana)
         self.txtTelefono.setObjectName("txtTelefono")
+        self.lblTelefono.setBuddy(self.txtTelefono)
+        self.txtTelefono.setAccessibleName(self.lblTelefono.text())
         self.txtTelefono.setPlaceholderText("Ej: 1166666666")
 
         self.lblError = BodyLabel("", ventana)
@@ -204,6 +222,7 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         self.ui.txtCuit.textChanged.connect(self.validar_cuit)
         self.ui.txtNombre.setFocus()
         self._armar_seccion_interfaz()
+        self._armar_seccion_impresion()
         self._armar_seccion_privacidad()
         self._armar_seccion_backups()
         self.cargar_backups()
@@ -273,10 +292,60 @@ class VentanaConfiguracion(QDialog, VentanaBase):
 
         self.swMostrarReloj = SwitchButton(grupo)
         self.swMostrarReloj.setObjectName("swMostrarReloj")
+        self.swMostrarReloj.setAccessibleName(lbl.text())
         self.swMostrarReloj.setOnText("Visible")
         self.swMostrarReloj.setOffText("Oculto")
         self.swMostrarReloj.setChecked(mostrar_reloj())
         fila.addWidget(self.swMostrarReloj)
+        disposicion.addLayout(fila)
+
+        fila_movimiento = QHBoxLayout()
+        etiqueta = BodyLabel("Reducir animaciones de desplazamiento", grupo)
+        etiqueta.setWordWrap(True)
+        fila_movimiento.addWidget(etiqueta, 1)
+        self.swReducirAnimaciones = SwitchButton(grupo)
+        self.swReducirAnimaciones.setAccessibleName(etiqueta.text())
+        self.swReducirAnimaciones.setOnText("Sí")
+        self.swReducirAnimaciones.setOffText("No")
+        self.swReducirAnimaciones.setChecked(reducir_animaciones())
+        fila_movimiento.addWidget(self.swReducirAnimaciones)
+        disposicion.addLayout(fila_movimiento)
+
+        self._agregar_seccion(grupo)
+
+    def _armar_seccion_impresion(self) -> None:
+        grupo, disposicion = self._tarjeta("Impresión")
+        grupo.setObjectName("grpImpresion")
+
+        ayuda = BodyLabel(
+            "Ancho del papel del ticket de venta. Elegí el que usa tu impresora "
+            "térmica: 58 mm (rollo chico) u 80 mm (rollo común), o A4 si imprimís "
+            "en una impresora común.",
+            grupo)
+        ayuda.setWordWrap(True)
+        ayuda.setTextColor(*_tinta("texto_secundario"))
+        _envuelto(ayuda)
+        disposicion.addWidget(ayuda)
+
+        fila = QHBoxLayout()
+        fila.setSpacing(12)
+        lbl = BodyLabel("Papel del ticket", grupo)
+        lbl.setTextColor(*_tinta("texto_secundario"))
+        fila.addWidget(lbl)
+        fila.addStretch(1)
+
+        self.cmbPapelTicket = ComboBox(grupo)
+        self.cmbPapelTicket.setObjectName("cmbPapelTicket")
+        self.cmbPapelTicket.setAccessibleName(lbl.text())
+        for etiqueta, codigo in (
+            ("Térmica 58 mm", PAPEL_TICKET_58MM),
+            ("Térmica 80 mm", PAPEL_TICKET_80MM),
+            ("A4", PAPEL_TICKET_A4),
+        ):
+            self.cmbPapelTicket.addItem(etiqueta, userData=codigo)
+        indice = self.cmbPapelTicket.findData(papel_ticket())
+        self.cmbPapelTicket.setCurrentIndex(indice if indice >= 0 else 0)
+        fila.addWidget(self.cmbPapelTicket)
         disposicion.addLayout(fila)
 
         self._agregar_seccion(grupo)
@@ -305,6 +374,7 @@ class VentanaConfiguracion(QDialog, VentanaBase):
 
         self.swFotosEnLinea = SwitchButton(grupo)
         self.swFotosEnLinea.setObjectName("swFotosEnLinea")
+        self.swFotosEnLinea.setAccessibleName(lbl.text())
         self.swFotosEnLinea.setOnText("Activado")
         self.swFotosEnLinea.setOffText("Apagado")
         self.swFotosEnLinea.setChecked(fotos_en_linea())
@@ -327,6 +397,7 @@ class VentanaConfiguracion(QDialog, VentanaBase):
 
         self.tblBackups = TableWidget(grupo)
         self.tblBackups.setObjectName("tblBackups")
+        self.tblBackups.setAccessibleName("Copias de seguridad disponibles")
         self.tblBackups.setColumnCount(3)
         self.tblBackups.setHorizontalHeaderLabels(["Copia", "Fecha y hora", "Tamaño"])
         self.tblBackups.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -435,10 +506,8 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         self.lblCodigoGenerado = BodyLabel(grupo)
         self.lblCodigoGenerado.setObjectName("lblCodigoGenerado")
         self.lblCodigoGenerado.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        fuente_codigo = QFont(FUENTE_MONOESPACADA)
-        fuente_codigo.setPointSize(TAMANO_CODIGO)
-        fuente_codigo.setBold(True)
-        self.lblCodigoGenerado.setFont(fuente_codigo)
+        self.lblCodigoGenerado.setFont(
+            fuente(TAMANO_CODIGO, familia=FUENTE_MONOESPACADA, negrita=True))
         self.lblCodigoGenerado.setVisible(False)
         disposicion.addWidget(self.lblCodigoGenerado)
 
@@ -467,6 +536,7 @@ class VentanaConfiguracion(QDialog, VentanaBase):
 
         self.tblCodigos = TableWidget(grupo)
         self.tblCodigos.setObjectName("tblCodigos")
+        self.tblCodigos.setAccessibleName("Códigos de anulación")
         self.tblCodigos.setColumnCount(3)
         self.tblCodigos.setHorizontalHeaderLabels(["Supervisor", "Fecha", "Estado"])
         self.tblCodigos.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -715,8 +785,14 @@ class VentanaConfiguracion(QDialog, VentanaBase):
             guardar_modo_oscuro(self.chkModoOscuro.isChecked())
         if hasattr(self, "swMostrarReloj"):
             guardar_mostrar_reloj(self.swMostrarReloj.isChecked())
+        if hasattr(self, "swReducirAnimaciones"):
+            reducir = self.swReducirAnimaciones.isChecked()
+            if guardar_reducir_animaciones(reducir):
+                QApplication.instance().setProperty(CLAVE_REDUCIR_ANIMACIONES, reducir)
         if hasattr(self, "swFotosEnLinea"):
             guardar_fotos_en_linea(self.swFotosEnLinea.isChecked())
+        if hasattr(self, "cmbPapelTicket"):
+            guardar_papel_ticket(self.cmbPapelTicket.currentData())
         try:
             self._gestor_comercio.configurar(
                 self.ui.txtNombre.text(),

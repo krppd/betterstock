@@ -65,6 +65,7 @@ class VentanaClientes(QWidget, VentanaBase):
         barra.setSpacing(8)
         self.ui.txtBuscar = SearchLineEdit(self)
         self.ui.txtBuscar.setObjectName("txtBuscar")
+        self.ui.txtBuscar.setAccessibleName("Buscar clientes")
         self.ui.txtBuscar.setPlaceholderText("Nombre o código...")
         self.ui.txtBuscar.setClearButtonEnabled(True)
         self.ui.txtBuscar.setMinimumWidth(220)
@@ -81,6 +82,7 @@ class VentanaClientes(QWidget, VentanaBase):
 
         self.ui.tblClientes = TableWidget(tarjeta)
         self.ui.tblClientes.setObjectName("tblClientes")
+        self.ui.tblClientes.setAccessibleName("Listado de clientes")
         self.ui.tblClientes.setColumnCount(5)
         self.ui.tblClientes.setHorizontalHeaderLabels(
             ["Código", "Nombre", "Teléfono", "Debe", "Tope"])
@@ -119,6 +121,7 @@ class VentanaClientes(QWidget, VentanaBase):
 
         self.ui.tblCuenta = TableWidget(tarjeta_cuenta)
         self.ui.tblCuenta.setObjectName("tblCuenta")
+        self.ui.tblCuenta.setAccessibleName("Movimientos de la cuenta del cliente")
         self.ui.tblCuenta.setColumnCount(6)
         self.ui.tblCuenta.setHorizontalHeaderLabels(
             ["Fecha", "Tipo", "Importe", "Pagó con", "Detalle", "Usuario"])
@@ -127,8 +130,8 @@ class VentanaClientes(QWidget, VentanaBase):
         lay_cuenta.addWidget(self.ui.tblCuenta, 2)
         layout.addWidget(tarjeta_cuenta, 2)
 
-        self.estirar_columnas(self.ui.tblClientes)
-        self.estirar_columnas(self.ui.tblCuenta)
+        self.estirar_columnas(self.ui.tblClientes, columnas_compactas=(0, 3, 4))
+        self.estirar_columnas(self.ui.tblCuenta, columnas_compactas=(2,))
 
     def al_mostrar(self) -> None:
         self.cargar()
