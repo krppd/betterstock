@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 from config import DATA_DIR
@@ -132,7 +133,7 @@ def _recortar(valor, maximo: float) -> float:
         numero = float(valor)
     except (TypeError, ValueError):
         return 0.0
-    if numero != numero:
+    if math.isnan(numero):
         return 0.0
     return round(min(max(numero, 0.0), maximo), 2)
 
