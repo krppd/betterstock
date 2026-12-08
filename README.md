@@ -94,19 +94,25 @@ betterstock/
 └── output/             Exports and backups (stored inside the per-user data directory)
 ```
 
-## Regenerating the UI
+## Editing the UI
 
-After modifying a `.ui` file in Qt Designer, run:
+The five existing `.ui` files in `ui/designer/` are Qt Designer references,
+not the runtime source. Edit the corresponding Fluent class by hand:
 
-```powershell
-python scripts\regenerar_ui.py
-```
+| Designer reference | Runtime source in `ui/generated/` |
+| --- | --- |
+| `alertas.ui` | `alertas_ui.py` |
+| `formulario_Producto.ui` | `formulario_Producto_ui.py` |
+| `login.ui` | `login_ui.py` |
+| `productos.ui` | `productos_ui.py` |
+| `reportes.ui` | `reportes_ui.py` |
 
-The script compiles `.ui` files with `pyuic6` and restores custom widget imports and manual code blocks delimited by `# --- INICIO CODIGO MANUAL ---`.
-
-Files in `ui/generated/` that already contain hand-written conversions from standard Qt widgets to Fluent widgets (`BodyLabel`, `TableWidget`, `PrimaryPushButton`, icons) are skipped by the script and reported in the console, as `pyuic6` cannot reproduce those conversions. Any updates to those specific files must be made carefully by hand.
-
-Always use the `pyuic6` version pinned in `requirements.txt` (`PyQt6==6.12.0`) to prevent output diffs, and keep `Recursos/` at the repository root so `ui/generated/__init__.py` can load image resources properly.
+Views without a Designer file are written in Python; edit them where they
+are implemented. For new Qt-only Designer screens, run
+`python scripts/regenerar_ui.py` with the PyQt6 version pinned in
+`requirements.txt`. The script skips Fluent adaptations and preserves custom
+imports and marked manual blocks in files it regenerates. Never invoke
+`pyuic6` directly over a tracked Fluent runtime file.
 
 ## Tests & Contributing
 

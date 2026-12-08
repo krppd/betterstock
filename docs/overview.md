@@ -50,10 +50,10 @@ python -m pip install -r requirements-dev.txt
 python -m pytest tests/ -q -p no:randomly
 ```
 
-To regenerate the classes in `ui/generated/`, use `python scripts/regenerar_ui.py`
-instead of calling `pyuic6` directly: the Fluent conversion of the generated
-files is hand-written and `pyuic6` does not reproduce it, so the script leaves
-those files alone. Do not edit generated files by hand.
+Qt Designer files are layout references for the five existing Fluent screens.
+Their corresponding classes in `ui/generated/` are maintained by hand.
+See [Editing the UI](../README.md#editing-the-ui) for the per-file map and the
+supported regeneration workflow for Qt-only screens.
 
 ## Portability
 

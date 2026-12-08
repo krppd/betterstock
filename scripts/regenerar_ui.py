@@ -16,9 +16,9 @@ Según la indentación del marcador, el bloque va en un lugar u otro:
 - cero espacios: a nivel de módulo, al final del archivo.
 
 El ``pyuic6`` que se usa es el del entorno activo, así que tiene que ser el del
-``requirements.txt`` (6.11.0). Para generarlo con otra versión:
+``requirements.txt``. Para seleccionar otra carpeta que contenga ``pyuic6``:
 
-    /ruta/al/venv/bin/python scripts/regenerar_ui.py
+    python scripts/regenerar_ui.py /ruta/al/venv/bin
 
 La conversión de los widgets de Qt a los de Fluent está escrita a mano en los
 archivos de ``ui/generated/`` y los ``.ui`` siguen siendo de Qt plano, así que
