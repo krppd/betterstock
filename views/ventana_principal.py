@@ -35,7 +35,6 @@ from qfluentwidgets import (
     FluentWindow,
     NavigationAvatarWidget,
     NavigationItemPosition,
-    PushButton,
     Theme,
     isDarkTheme,
 )
@@ -518,9 +517,6 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         if (filas, omitidas) == self._estado_aviso_stock:
             return
         contenido = ContenidoAviso(TEXTO_ALERTA_STOCK, filas, filas_omitidas=omitidas)
-        boton = PushButton("Ver productos", contenido)
-        boton.clicked.connect(self.abrir_productos)
-        contenido.layout().addWidget(boton, alignment=Qt.AlignmentFlag.AlignLeft)
         self._estado_aviso_stock = (filas, omitidas)
         self._aviso_stock_id = self.avisar(
             "",

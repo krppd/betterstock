@@ -186,8 +186,6 @@ def test_cobro_actualiza_una_sola_alerta_y_la_reposicion_la_retira(principal, mo
     from types import SimpleNamespace
 
     from models.producto import Producto
-    from PyQt6.QtCore import Qt
-    from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QPushButton
 
     principal.show()
@@ -218,9 +216,10 @@ def test_cobro_actualiza_una_sola_alerta_y_la_reposicion_la_retira(principal, mo
     host = principal._host_avisos()
     item, = host.cola.items
     assert [fila.nombre for fila in item.contenido._filas] == ["Mate", "Yerba"]
-    accion, = [b for b in item.contenido.findChildren(QPushButton) if b.text() == "Ver productos"]
-    assert accion.isVisibleTo(principal)
-    QTest.mouseClick(accion, Qt.MouseButton.LeftButton)
+    # Los avisos son solo lectura: ningún botón dentro del contenido.
+    assert not item.contenido.findChildren(QPushButton)
+    assert item.posicion == "top-right"
+    principal.abrir_productos()
     productos = principal._paginas.currentWidget()
     assert productos.objectName() == "productos"
     monkeypatch.setattr("views.ventana_productos.pedir_cantidad", lambda *a, **k: (5, True))
