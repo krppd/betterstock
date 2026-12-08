@@ -11,9 +11,11 @@ import time
 import weakref
 
 from PyQt6.QtWidgets import QApplication, QWidget
-from qfluentwidgets import Theme
+from qfluentwidgets import Theme, setTheme
 from qfluentwidgets.common import style_sheet as _ss
 from qfluentwidgets.common.style_sheet import FluentStyleSheet, getStyleSheet
+
+from ui.compat_fluent import acepta_llamada
 
 # Hojas con selectores de clase de Fluent: seguras de globalizar.
 _GLOBALES = (
@@ -57,8 +59,10 @@ def _instrumentar() -> None:
     global _instrumentado
     if _instrumentado or not _depuracion():
         return
+    original_update = getattr(_ss, "updateStyleSheet", None)
+    if not callable(original_update):
+        return
     _instrumentado = True
-    original_update = _ss.updateStyleSheet
     original_widget = QWidget.setStyleSheet
     original_global = QApplication.setStyleSheet
 
@@ -84,6 +88,7 @@ class GestorTema:
     def __init__(self, qt: QApplication) -> None:
         self._qt = qt
         self._instalado = False
+        self._compatibilidad_reducida = False
         self._clave: tuple[bool, float, str] | None = None
         self._escala: float | None = None
         self._hojas: dict[tuple[bool, float, str], str] = {}
@@ -132,12 +137,21 @@ class GestorTema:
 
     def _fijar_qconfig(self, oscuro: bool) -> None:
         """Actualiza el estado de Fluent sin disparar el sweep de updateStyleSheet."""
-        from qfluentwidgets import qconfig
-
         from ui import estilos
 
-        qconfig.set(
-            qconfig.themeMode, Theme.DARK if oscuro else Theme.LIGHT, save=False)
+        tema = Theme.DARK if oscuro else Theme.LIGHT
+        try:
+            from qfluentwidgets import qconfig
+            if not self._compatibilidad_reducida:
+                qconfig.set(qconfig.themeMode, tema, save=False)
+            else:
+                setTheme(tema, save=False)
+        except (ImportError, AttributeError, TypeError, ValueError, RuntimeError):
+            try:
+                setTheme(tema, save=False)
+            except (AttributeError, TypeError, ValueError, RuntimeError):
+                # El palette y QSS propios siguen disponibles.
+                pass
         estilos.aplicar_color_fluent(oscuro=oscuro)
 
     def _hoja_maestra(self, oscuro: bool, escala: float, acento: str) -> str:
@@ -150,7 +164,8 @@ class GestorTema:
             return hoja
         tema = Theme.DARK if oscuro else Theme.LIGHT
         propia = TEMA_APP_OSCURO if oscuro else TEMA_APP
-        partes = [getStyleSheet(estilo, tema) for estilo in _GLOBALES]
+        partes = ([getStyleSheet(estilo, tema) for estilo in _GLOBALES]
+                  if not self._compatibilidad_reducida else [])
         partes += [estilos._escalar_qss(propia, escala), estilos._qss_escala_tactil()]
         hoja = "\n".join(parte for parte in partes if parte)
         self._hojas[clave] = hoja
@@ -160,26 +175,34 @@ class GestorTema:
         """Hace que las hojas Fluent las cubra la hoja maestra, no cada widget."""
         if getattr(_ss, "_betterstock_parcheado", False):
             return
-        original_set = _ss.setStyleSheet
-        original_add = _ss.addStyleSheet
+        original_set = getattr(_ss, "setStyleSheet", None)
+        original_add = getattr(_ss, "addStyleSheet", None)
+        if not all(acepta_llamada(f, None, None, Theme.AUTO, True)
+                   for f in (original_set, original_add)):
+            self._compatibilidad_reducida = True
+            return
+        if not _vigilantes_disponibles():
+            self._compatibilidad_reducida = True
+            return
 
         def set_style_sheet(widget, source, theme=Theme.AUTO, register=True):
             if isinstance(source, FluentStyleSheet):
+                if not _vigilar_estilo_propio(widget):
+                    return original_set(widget, source, theme, register)
                 if source in _GLOBALES:
-                    _vigilar_estilo_propio(widget)
                     return
                 # shortcut: el widget conserva el QSS de su tema de creación;
                 # upgrade si algún widget no global llega a ser persistente.
                 widget.setStyleSheet(getStyleSheet(source, theme))
                 if source is FluentStyleSheet.BUTTON:
                     _botones.add(widget)
-                _vigilar_estilo_propio(widget)
                 return
             return original_set(widget, source, theme, register)
 
         def add_style_sheet(widget, source, theme=Theme.AUTO, register=True):
             if isinstance(source, FluentStyleSheet) and source in _GLOBALES:
-                return
+                if _vigilar_estilo_propio(widget):
+                    return
             return original_add(widget, source, theme, register)
 
         _ss.setStyleSheet = set_style_sheet
@@ -187,18 +210,36 @@ class GestorTema:
         _ss._betterstock_parcheado = True
 
 
-def _vigilar_estilo_propio(widget: QWidget) -> None:
-    """Mantiene vivos los CustomStyleSheet (colores por widget) sin registrar el Fluent."""
-    if getattr(widget, "_bt_vigilantes", None) is not None:
-        return
-    widget._bt_vigilantes = (
-        _ss.CustomStyleSheetWatcher(widget),
-        _ss.DirtyStyleSheetWatcher(widget),
+def _vigilantes_disponibles() -> bool:
+    hoja = getattr(_ss, "CustomStyleSheet", None)
+    return (
+        callable(hoja)
+        and all(isinstance(getattr(hoja, clave, None), str)
+                for clave in ("LIGHT_QSS_KEY", "DARK_QSS_KEY"))
+        and all(callable(getattr(_ss, nombre, None))
+                for nombre in ("CustomStyleSheetWatcher", "DirtyStyleSheetWatcher"))
     )
-    for vigilante in widget._bt_vigilantes:
-        widget.installEventFilter(vigilante)
-    _vigilados.add(widget)
 
+
+def _vigilar_estilo_propio(widget: QWidget) -> bool:
+    """No omite la hoja Fluent si no se pudieron instalar sus vigilantes."""
+    if getattr(widget, "_bt_vigilantes", None) is not None:
+        return True
+    if not _vigilantes_disponibles():
+        return False
+    instalados = []
+    try:
+        vigilantes = (_ss.CustomStyleSheetWatcher(widget), _ss.DirtyStyleSheetWatcher(widget))
+        for vigilante in vigilantes:
+            widget.installEventFilter(vigilante)
+            instalados.append(vigilante)
+    except (AttributeError, TypeError, RuntimeError):
+        for vigilante in instalados:
+            widget.removeEventFilter(vigilante)
+        return False
+    widget._bt_vigilantes = vigilantes
+    _vigilados.add(widget)
+    return True
 
 def _refrescar_botones(tema: Theme) -> None:
     """Re-renderiza el QSS Fluent de cada botón; globalizarlo con botones vivos crashea."""
@@ -211,12 +252,14 @@ def _refrescar_botones(tema: Theme) -> None:
 
 def _refrescar_estilos_propios() -> None:
     """Re-renderiza los CustomStyleSheet con el tema nuevo; el QSS base ya es global."""
+    if not _vigilantes_disponibles():
+        return
     for widget in list(_vigilados):
         try:
             if (widget.property(_ss.CustomStyleSheet.LIGHT_QSS_KEY)
                     or widget.property(_ss.CustomStyleSheet.DARK_QSS_KEY)):
                 _ss.addStyleSheet(widget, _ss.CustomStyleSheet(widget))
-        except RuntimeError:
+        except (AttributeError, TypeError, RuntimeError):
             _vigilados.discard(widget)
 
 

@@ -296,20 +296,23 @@ def aplicar_color_fluent(qt: QApplication | None = None, oscuro: bool | None = N
     vuelve a aplicar cada vez que cambia el tema.
     """
     try:
-        from qfluentwidgets import qconfig
-    except Exception:
+        from qfluentwidgets import qconfig, setThemeColor
+    except ImportError:
         return
     color = color_fluent(oscuro)
     try:
         actual = qconfig.get(qconfig.themeColor)
         if actual is not None and QColor(actual).name() == QColor(color).name():
             return
-    except Exception:
+    except (AttributeError, TypeError, ValueError, RuntimeError):
         pass
     try:
         qconfig.set(qconfig.themeColor, QColor(color), save=False)
-    except Exception:
-        pass
+    except (AttributeError, TypeError, ValueError, RuntimeError):
+        try:
+            setThemeColor(color, save=False)
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            pass
 
 
 def _estilo_base() -> str:
