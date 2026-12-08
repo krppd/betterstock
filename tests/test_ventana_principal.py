@@ -180,3 +180,124 @@ def test_la_alerta_de_stock_usa_el_aviso_rico(principal) -> None:
     assert isinstance(aviso._contenido, ContenidoAviso)
     assert host.cola.items[0].duracion == 0
     assert host.cola.items[0].key == "stock"
+
+
+def test_cobro_actualiza_una_sola_alerta_y_la_reposicion_la_retira(principal, monkeypatch):
+    from types import SimpleNamespace
+
+    from models.producto import Producto
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QPushButton
+
+    principal.show()
+    stock = principal._gestor_stock
+    for codigo in ("Yerba", "Mate"):
+        stock.guardar_producto(Producto(
+            codigo=codigo, nombre=codigo, precio_venta=10, stock_actual=3, stock_minimo=2))
+
+    principal.abrir_ventas()
+    ventas = principal._paginas.currentWidget()
+    monkeypatch.setattr(ventas, "_pedir_cobro", lambda *_: SimpleNamespace(
+        pagos=(), resultado=("Efectivo", 20, "", ""), total_cobrar=20))
+    monkeypatch.setattr(ventas, "_resolver_impresion", lambda: None)
+    for codigo in ("Yerba", "Mate"):
+        ventas.ui.txtCodigoBarras.setText(codigo)
+        ventas.agregar_producto()
+    visitas = []
+    consulta = stock.productos_criticos
+
+    def consultar():
+        visitas.append(1)
+        return consulta()
+
+    monkeypatch.setattr(stock, "productos_criticos", consultar)
+    ventas.cobrar_venta()
+    QApplication.processEvents()
+    assert visitas == [1]
+    host = principal._host_avisos()
+    item, = host.cola.items
+    assert [fila.nombre for fila in item.contenido._filas] == ["Mate", "Yerba"]
+    accion, = [b for b in item.contenido.findChildren(QPushButton) if b.text() == "Ver productos"]
+    assert accion.isVisibleTo(principal)
+    QTest.mouseClick(accion, Qt.MouseButton.LeftButton)
+    productos = principal._paginas.currentWidget()
+    assert productos.objectName() == "productos"
+    monkeypatch.setattr("views.ventana_productos.pedir_cantidad", lambda *a, **k: (5, True))
+    productos.ui.tblProductos.selectRow(0)
+    productos.btnReponer.click()
+    QApplication.processEvents()
+    actualizado, = host.cola.items
+    assert actualizado.id == item.id
+    assert len(actualizado.contenido._filas) == 1
+    productos.ui.tblProductos.selectRow(1)
+    productos.btnReponer.click()
+    QApplication.processEvents()
+    assert principal._aviso_stock_id is None
+    assert not any(not i.closing and i.key == "stock" for i in host.cola.items)
+
+
+def test_alerta_relee_dashboard_y_productos_sin_reabrir_un_aviso_descartado(principal):
+    from models.producto import Producto
+
+    # Otra conexión simula un cambio que no inició esta ventana.
+    otro = ProductoRepositorio(principal._gestor_stock.repositorio_productos.ruta_archivo)
+    otro.guardar(Producto(codigo="9002", nombre="Harina", stock_actual=1, stock_minimo=1))
+    principal.abrir_productos()
+    QApplication.processEvents()
+    host = principal._host_avisos()
+    aviso, = host.cola.items
+    host.descartar(aviso.id)
+    principal.mostrar_inicio()
+    QApplication.processEvents()
+    assert not any(not i.closing for i in host.cola.items)
+    otro.guardar(Producto(codigo="9002", nombre="Harina", stock_actual=0, stock_minimo=1))
+    principal.abrir_productos()
+    QApplication.processEvents()
+    activo, = [i for i in host.cola.items if not i.closing]
+    assert activo.contenido._filas[0].critico
+
+
+def test_alerta_refleja_importacion_y_deshacer(principal, tmp_path, monkeypatch):
+    from services.backup import ServicioBackup
+    from views.importador_productos import ImportadorProductos
+
+    monkeypatch.setattr(ServicioBackup, "directorio_backups", lambda _: tmp_path / "backups")
+    principal.abrir_productos()
+    QApplication.processEvents()
+    servicio = principal._paginas.currentWidget()._obtener_servicio_importacion()
+    archivo = tmp_path / "catalogo.csv"
+    archivo.write_text("Codigo;Nombre;Precio\nA1;Azucar;150\n", encoding="utf8")
+    asistente = ImportadorProductos(servicio, parent=principal)
+    asistente.cargar_archivo(archivo)
+    asistente.siguiente()
+    asistente.siguiente()
+    asistente.importar()
+    QApplication.processEvents()
+    item, = principal._host_avisos().cola.items
+    assert item.contenido._filas[0].nombre == "Azucar"
+    assert servicio.deshacer()
+    QApplication.processEvents()
+    assert principal._aviso_stock_id is None
+    asistente.deleteLater()
+
+
+def test_recuento_dispara_alerta_sin_cambiar_de_pagina(principal, monkeypatch):
+    from models.producto import Producto
+    from views.ventana_recuento import VentanaRecuento
+
+    stock = principal._gestor_stock
+    stock.guardar_producto(Producto(codigo="7", nombre="Arroz", stock_actual=5, stock_minimo=1))
+    principal.abrir_productos()
+    QApplication.processEvents()
+    assert principal._aviso_stock_id is None
+    productos = principal._paginas.currentWidget()
+    recuento = VentanaRecuento(stock, productos)
+    recuento.tabla.item(0, recuento.COLUMNA_CONTADO).setText("1")
+    monkeypatch.setattr(recuento, "confirmar", lambda *_: True)
+    recuento.btnAplicar.click()
+    QApplication.processEvents()
+    item, = principal._host_avisos().cola.items
+    assert item.contenido._filas[0].badge == "stock 1, mínimo 1"
+    assert principal._paginas.currentWidget() is productos
+    recuento.deleteLater()
