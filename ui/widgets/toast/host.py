@@ -10,7 +10,6 @@ from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QLabel, QWidget
 from qfluentwidgets import qconfig
 
-from ui.estilos import escala as escala_activa
 from ui.widgets.toast.aviso import MARGEN_SOMBRA, Aviso
 from ui.widgets.toast.cola import (
     ICONO_AUTO,
@@ -19,7 +18,7 @@ from ui.widgets.toast.cola import (
     Fila,
     ItemAviso,
 )
-from ui.widgets.toast.contenido import ContenidoAviso
+from ui.widgets.toast.contenido import ContenidoAviso, escala_aviso
 from ui.widgets.toast.gestos import GESTOS_DEFECTO, attach_gestures
 from ui.widgets.toast.morph import MORPH_DEFECTO, ControlMorph, morph_desde_origen
 from ui.widgets.toast.movimiento import (
@@ -41,7 +40,7 @@ HOST_DEFAULTS: dict[str, Any] = {
     "expandDuration": 0.55,
     "expandDamping": 0.55,
     "expandStagger": 0.06,
-    "enterDuration": 0.5,
+    "enterDuration": 0.22,
     "enterDistance": 12,
     "enterBlur": 6,
     "exitDuration": 0.3,
@@ -105,7 +104,7 @@ class HostAvisos(QObject):
 
         self._relayout_ease = Easing.easeOutCubic
         self._expand_ease = spring_ease(float(self._config["expandDamping"]))
-        self._enter_ease = spring_ease(0.58, -3.5)
+        self._enter_ease = Easing.easeOutCubic
 
         ref_host = weakref.ref(self)
 
@@ -288,10 +287,10 @@ class HostAvisos(QObject):
         return None
 
     def _margen(self) -> int:
-        return round(self.MARGEN * min(escala_activa(), 1.5))
+        return round(self.MARGEN * escala_aviso())
 
     def _ancho(self, item: ItemAviso) -> int:
-        escala = min(escala_activa(), 1.5)
+        escala = escala_aviso()
         base = (
             self.ANCHO_CONTENIDO
             if (item.contenido is not None or item.component is not None)

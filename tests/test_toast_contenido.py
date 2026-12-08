@@ -4,10 +4,14 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import pytest
+from PyQt6.QtGui import QColor
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QLabel
 
+from scripts.verificar_contraste import contraste
 from ui.tema import color_tema
+from ui.widgets.toast.aviso import tokens_variante
 from ui.widgets.toast.cola import Fila
 from ui.widgets.toast.contenido import ContenidoAviso
 
@@ -27,12 +31,17 @@ def test_dibuja_intro_y_filas(aplicacion_global) -> None:
         n.text() for n in _etiquetas(contenido) if not n.text().startswith("•")
     ] == ["Yerba", "stock 0", "Azúcar", "stock 2"]
 
-def test_la_insignia_critica_usa_el_rojo_del_tema(aplicacion_global) -> None:
+@pytest.mark.parametrize("oscuro", [False, True])
+def test_la_insignia_critica_contrasta_con_el_aviso(aplicacion_global, monkeypatch, oscuro) -> None:
+    monkeypatch.setattr("ui.tema._tema_oscuro", lambda: oscuro)
     contenido = ContenidoAviso("", [Fila("Agotado", "stock 0", True), Fila("Casi", "stock 4")])
     QTest.qWait(20)
 
     badges = [n for n in _etiquetas(contenido) if n.text().startswith("stock")]
-    assert color_tema("pastilla_negativa") in badges[0].styleSheet()
+    fondo, texto = color_tema("rojo_texto"), color_tema("superficie")
+    assert f"background-color: {fondo}; color: {texto};" in badges[0].styleSheet()
+    assert contraste(QColor(texto).name(), fondo) >= 4.5
+    assert contraste(fondo, tokens_variante("warning", oscuro=oscuro)["bg"]) >= 3.0
     assert color_tema("fondo_insignia") in badges[1].styleSheet()
 
 def test_sin_badge_solo_muestra_el_nombre(aplicacion_global) -> None:

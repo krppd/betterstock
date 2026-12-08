@@ -9,6 +9,10 @@ from ui.estilos import escala as escala_activa
 from ui.tema import color_tema, familia
 from ui.widgets.toast.cola import Fila
 
+def escala_aviso() -> float:
+    return min(escala_activa(), 1.5)
+
+
 class _FilaAviso(QWidget):
     """Lay the badge below the name when both natural widths cannot fit."""
 
@@ -143,13 +147,13 @@ class ContenidoAviso(QWidget):
                 widget.deleteLater()
 
     def _renderizar(self) -> None:
-        esc = min(escala_activa(), 1.4)
+        esc = escala_aviso()
         tam = round(10 * esc)
         tam_badge = round(9 * esc)
         pad_v = round(1.5 * esc)
         pad_h = round(6 * esc)
         radio = round(5 * esc)
-        fuente = f"font-family: 'Segoe UI', '{familia()}';"
+        fuente = f"font-family: '{familia()}';"
         color_intro = self._color_intro or color_tema("texto_secundario")
         color_nombre = self._color_texto or color_tema("texto_fuerte")
 
@@ -166,9 +170,9 @@ class ContenidoAviso(QWidget):
         self._resumen.hide()
         for fila in self._filas:
             if fila.critico:
-                fondo = color_tema("pastilla_negativa")
-                frente = color_tema("rojo_texto")
-                borde = color_tema("borde_negativo")
+                fondo = color_tema("rojo_texto")
+                frente = color_tema("superficie")
+                borde = fondo
             else:
                 fondo = color_tema("fondo_insignia")
                 frente = color_tema("texto_secundario")

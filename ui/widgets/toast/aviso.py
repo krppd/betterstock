@@ -27,10 +27,9 @@ from PyQt6.QtWidgets import (
 )
 from qfluentwidgets import isDarkTheme
 
-from ui.estilos import escala as escala_activa
 from ui.tema import familia
 from ui.widgets.toast.cola import ALIAS_TIPOS, TIPOS
-from ui.widgets.toast.contenido import ContenidoAviso
+from ui.widgets.toast.contenido import ContenidoAviso, escala_aviso
 from ui.widgets.toast.movimiento import Easing, liberar_motion, motion_of, prefers_reduced_motion
 
 MARGEN_SOMBRA = 18
@@ -277,6 +276,7 @@ class _BotoncitoCerrar(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.setAccessibleName("Cerrar aviso")
+        self.setToolTip("Cerrar aviso")
         self.al_pulsar: Callable[[], None] | None = None
 
     def mousePressEvent(self, evento: Any) -> None:
@@ -556,14 +556,14 @@ class Aviso(QWidget):
         tokens = tokens_variante(self._tipo, tint=tint, oscuro=self._oscuro)
         self._tokens = tokens
 
-        escala = min(escala_activa(), 1.5)
+        escala = escala_aviso()
         self._radio_actual = max(14, round(RADIO_BASE * escala))
         tam_titulo = round(10.5 * escala)
         tam_cuerpo = round(10.5 * escala)
         tam_cerrar = round(10 * escala)
         pad_h = round(16 * escala)
         pad_v = round(11 * escala)
-        fuente = f"'Segoe UI', '{familia()}'"
+        fuente = f"'{familia()}'"
 
         fg_color = QColor(tokens["fg"])
         hover_cerrar = (
@@ -596,7 +596,7 @@ class Aviso(QWidget):
         self._interior.setContentsMargins(pad_h, pad_v, pad_h, pad_v)
         self._interior.setSpacing(round(10 * escala))
         self._columna.setSpacing(round(2 * escala))
-        self._cerrar.setFixedSize(max(22, round(24 * escala)), max(22, round(24 * escala)))
+        self._cerrar.setFixedSize(max(24, round(24 * escala)), max(24, round(24 * escala)))
         self._icono.configurar(self._icono_nombre, tokens["fg"], escala)
         if isinstance(self._contenido, ContenidoAviso):
             self._contenido.actualizar_tema(
