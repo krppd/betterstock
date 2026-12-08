@@ -78,7 +78,7 @@ class VentanaBase:
         )
         return respuesta == QMessageBox.StandardButton.Yes
 
-    def elegir(self, titulo: str, mensaje: str, opciones: Sequence[tuple[str, str, str]]) -> str:
+    def elegir(self, titulo: str, mensaje: str, opciones: Sequence[tuple[str, str, str]]) -> str | None:
         roles = {
             "aceptar": QMessageBox.ButtonRole.AcceptRole,
             "rechazar": QMessageBox.ButtonRole.RejectRole,
@@ -90,15 +90,17 @@ class VentanaBase:
         dialogo.setWindowTitle(titulo)
         dialogo.setText(mensaje)
         dialogo.setIcon(QMessageBox.Icon.Warning)
-        for _, etiqueta, rol in opciones:
-            dialogo.addButton(etiqueta, roles[rol])
+        claves_por_boton = {}
+        cancelar = None
+        for clave, etiqueta, rol in opciones:
+            boton = dialogo.addButton(etiqueta, roles[rol])
+            claves_por_boton[boton] = clave
+            if rol == "rechazar" and cancelar is None:
+                cancelar = clave
+                dialogo.setEscapeButton(boton)
 
         dialogo.exec()
-        elegido = dialogo.clickedButton()
-        for clave, etiqueta, _ in opciones:
-            if elegido is not None and elegido.text() == etiqueta:
-                return clave
-        return opciones[0][0]
+        return claves_por_boton.get(dialogo.clickedButton(), cancelar)
 
     @staticmethod
     def reconectar(senal: pyqtBoundSignal, receptor: Callable[[], None]) -> None:
