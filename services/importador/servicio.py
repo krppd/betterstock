@@ -123,6 +123,8 @@ class ServicioImportacion:
             raise
         finally:
             conexion.close()
+        if resultado.creados or resultado.actualizados:
+            self._productos.notificar_cambios()
         return resultado
 
     def deshacer(self, id_importacion: int | None = None) -> bool:
@@ -139,6 +141,7 @@ class ServicioImportacion:
                 "No se encontró la copia de seguridad de la importación.")
         self._backup.restaurar(copia)
         self._importaciones.eliminar(int(registro["id"]))
+        self._productos.notificar_cambios()
         return True
 
     def _aplicar_filas(
