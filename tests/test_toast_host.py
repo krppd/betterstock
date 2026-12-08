@@ -256,3 +256,48 @@ def test_resize_del_padre_reubica(host, padre) -> None:
     QTest.qWait(80)
     assert aviso.width() == 360 - 2 * host.MARGEN
     assert aviso.x() == host.MARGEN
+
+def test_fila_larga_se_apila_y_preserva_el_texto_completo(host) -> None:
+    nombre = "UnProductoSinEspacios" * 8
+    badge = "insignia-extremadamente-larga" * 6
+    tid = host.mostrar("", filas=[Fila(nombre, badge, True)], duracion=0)
+    fila = host._avisos[tid]._contenido._renglones[0]
+    assert fila.nombre.text().endswith("…")
+    assert fila.nombre.toolTip() == nombre
+    assert fila.badge.text().endswith("…")
+    assert fila.badge.accessibleName() == badge
+    assert fila.badge.x() == fila.nombre.x()
+    assert fila.badge.y() > fila.nombre.geometry().bottom()
+    assert fila.rect().contains(fila.nombre.geometry())
+    assert fila.rect().contains(fila.badge.geometry())
+
+
+def test_ancho_se_adapta_y_el_badge_no_deja_unidad_huerfana(host) -> None:
+    nombre, badge = "Yogur Bebible Ilolay Vainilla 1 L", "stock 3, mínimo 6"
+    tid = host.mostrar("", titulo="Alerta", intro="Sin stock:",
+                       filas=[Fila(nombre, badge)], duracion=0)
+    av = host._avisos[tid]
+    fila = av._contenido._renglones[0]
+    assert fila.nombre.text() == nombre
+    assert fila.badge.text() == badge
+    assert not fila.nombre.geometry().intersects(fila.badge.geometry())
+    assert host.ANCHO_CONTENIDO <= av.width() <= host.ANCHO_MAX
+
+
+def test_lista_se_colapsa_con_el_padre_y_recalcula_al_actualizar(host, padre) -> None:
+    filas = [Fila("Producto " + str(i), "stock 0") for i in range(16)]
+    tid = host.mostrar("", titulo="Alerta", intro="Productos:", filas=filas, duracion=0)
+    av = host._avisos[tid]
+    padre.resize(380, 370)
+    QTest.qWait(20)
+    contenido = av._contenido
+    visibles = [r for r in contenido._renglones if r.isVisible()]
+    assert 0 < len(visibles) < len(filas)
+    assert contenido._resumen.text() == f"+{len(filas) - len(visibles)} más"
+    assert av.height() <= round(padre.height() * 0.55)
+    assert all(r.geometry().bottom() < s.y() for r, s in zip(visibles, visibles[1:], strict=False))
+    antes = av.height()
+    contenido.actualizar(filas=[Fila("Uno", "stock 2")])
+    QTest.qWait(20)
+    assert contenido._resumen.isHidden()
+    assert av.height() < antes

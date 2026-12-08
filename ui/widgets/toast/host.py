@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import QLabel, QWidget
 from qfluentwidgets import qconfig
 
 from ui.estilos import escala as escala_activa
-from ui.widgets.toast.aviso import Aviso
+from ui.widgets.toast.aviso import MARGEN_SOMBRA, Aviso
 from ui.widgets.toast.cola import (
     ICONO_AUTO,
     TOAST_POSITIONS,
@@ -60,7 +60,7 @@ class HostAvisos(QObject):
     DURACION_MS = 4000
     MAXIMO = 5
     POSICION = "top-center"
-    MARGEN = 2
+    MARGEN = 12
     ANCHO_MIN = 320
     ANCHO_MAX = 460
     ANCHO_BASE = 380
@@ -287,6 +287,9 @@ class HostAvisos(QObject):
             return item.posicion
         return None
 
+    def _margen(self) -> int:
+        return round(self.MARGEN * min(escala_activa(), 1.5))
+
     def _ancho(self, item: ItemAviso) -> int:
         escala = min(escala_activa(), 1.5)
         base = (
@@ -295,11 +298,18 @@ class HostAvisos(QObject):
             else self.ANCHO_BASE
         )
         ancho = round(base * escala)
+        if isinstance(item.contenido, ContenidoAviso):
+            externos = 2 * MARGEN_SOMBRA + 2 * round(16 * escala)
+            if item.icono:
+                externos += max(18, round(20 * escala)) + round(10 * escala)
+            if item.closable:
+                externos += max(24, round(24 * escala)) + round(10 * escala)
+            ancho = max(ancho, item.contenido.ancho_filas() + externos)
         minimo = round(self.ANCHO_MIN * escala)
         maximo = round(self.ANCHO_MAX * escala)
         ancho = max(minimo, min(maximo, ancho))
         if self._padre is not None:
-            disponible = self._padre.width() - 2 * self.MARGEN
+            disponible = self._padre.width() - 2 * self._margen()
             ancho = min(ancho, max(120, disponible))
         return ancho
 
@@ -311,18 +321,18 @@ class HostAvisos(QObject):
         ah = aviso.height()
 
         if posicion.endswith("left"):
-            x = self.MARGEN
+            x = self._margen()
         elif posicion.endswith("right"):
-            x = max(self.MARGEN, pw - aw - self.MARGEN)
+            x = max(self._margen(), pw - aw - self._margen())
         else:
-            x = max(self.MARGEN, (pw - aw) // 2)
+            x = max(self._margen(), (pw - aw) // 2)
 
         if posicion.startswith("bottom"):
-            y = ph - ah - self.MARGEN
+            y = ph - ah - self._margen()
         elif posicion.startswith("center"):
             y = ph // 2
         else:
-            y = self.MARGEN
+            y = self._margen()
         return QPoint(x, y)
 
     def _contenido_de_item(self, item: ItemAviso) -> QWidget | None:
@@ -410,6 +420,8 @@ class HostAvisos(QObject):
                 ancho = self._ancho(item)
                 if av.width() != ancho:
                     av.setFixedWidth(ancho)
+                    av.ajustar_tamano()
+                elif isinstance(item.contenido, ContenidoAviso):
                     av.ajustar_tamano()
                 alturas.append(av.height())
             else:
