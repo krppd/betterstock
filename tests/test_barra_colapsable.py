@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import pytest
-from PyQt6.QtCore import QEvent
+from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 from models.usuario import Usuario
@@ -90,3 +91,16 @@ def test_al_expander_la_barra_fluent_vuelve_a_modo_expandido(principal):
 def test_usuario_configurado_en_barra(principal):
     assert principal.ui.btnUsuario is not None
     assert "admin" in principal.ui.btnUsuario.text()
+
+
+@pytest.mark.parametrize("colapsada", [False, True])
+def test_menu_click_inmediato_y_doble_click_termina_expandido(principal, colapsada):
+    panel = principal.navigationInterface.panel
+    if colapsada:
+        principal._alternar_barra(animar=False)
+    boton = principal._btn_menu
+    QTest.mouseClick(boton, Qt.MouseButton.LeftButton)
+    assert panel.isCollapsed() != colapsada
+    QTest.mouseDClick(boton, Qt.MouseButton.LeftButton)
+    QTest.mouseRelease(boton, Qt.MouseButton.LeftButton)
+    assert not panel.isCollapsed()

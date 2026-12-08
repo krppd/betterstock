@@ -198,22 +198,26 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
     def _armar_menu_hamburguesa(self) -> None:
         panel = self.navigationInterface.panel
 
-        self._temporizador_menu = QtCore.QTimer(self)
-        self._temporizador_menu.setSingleShot(True)
-        self._temporizador_menu.setInterval(QApplication.doubleClickInterval())
-        self._temporizador_menu.timeout.connect(panel.toggle)
+        panel.menuButton.clicked.disconnect(panel.toggle)
+        panel.menuButton.clicked.connect(lambda: self._alternar_barra(animar=False))
+        self._ignorar_release_menu = False
+        panel.menuButton.installEventFilter(self)
 
-        def al_doble_click(event) -> None:
-            self._temporizador_menu.stop()
-            if panel.isCollapsed():
-                panel.expand(useAni=True)
-
-        try:
-            panel.menuButton.clicked.disconnect(panel.toggle)
-        except (TypeError, RuntimeError):
-            pass
-        panel.menuButton.clicked.connect(self._temporizador_menu.start)
-        self._btn_menu.mouseDoubleClickEvent = al_doble_click
+    def eventFilter(self, objeto, evento):
+        if objeto is getattr(self, "_btn_menu", None):
+            tipo = evento.type()
+            if tipo == QEvent.Type.MouseButtonPress:
+                self._ignorar_release_menu = False
+            elif tipo == QEvent.Type.MouseButtonDblClick and evento.button() == Qt.MouseButton.LeftButton:
+                self._ignorar_release_menu = True
+                panel = self.navigationInterface.panel
+                if panel.isCollapsed():
+                    panel.expand(useAni=False)
+                return True
+            elif tipo == QEvent.Type.MouseButtonRelease and self._ignorar_release_menu:
+                self._ignorar_release_menu = False
+                return True
+        return super().eventFilter(objeto, evento)
 
     def _preparar_reloj(self) -> None:
         self._reloj = QLabel(self)
