@@ -216,6 +216,8 @@ class VentanaVentas(QWidget, VentanaBase):
         self.lblCodigo = BodyLabel("Código de Barras:", self)
         self.txtCodigoBarras = LineEdit(self)
         self.txtCodigoBarras.setObjectName("txtCodigoBarras")
+        self.txtCodigoBarras.setAccessibleName("Código de barras")
+        self.lblCodigo.setBuddy(self.txtCodigoBarras)
         self.txtCodigoBarras.setToolTip(
             "Escaneá el código o escribí 3*1001 para agregar 3 unidades")
         self.btnAgregar = PushButton("&Agregar", self)
@@ -235,6 +237,7 @@ class VentanaVentas(QWidget, VentanaBase):
 
         self.tblVentas = TableWidget(self)
         self.tblVentas.setObjectName("tblVentas")
+        self.tblVentas.setAccessibleName("Productos de la venta")
         self.tblVentas.setColumnCount(5)
         headers = ["Código", "Nombre", "Precio Venta", "Cantidad", "Subtotal"]
         for i, header in enumerate(headers):

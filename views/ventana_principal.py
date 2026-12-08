@@ -202,6 +202,7 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         panel.menuButton.clicked.disconnect(panel.toggle)
         panel.menuButton.clicked.connect(lambda: self._alternar_barra(animar=False))
         self._ignorar_release_menu = False
+        panel.menuButton.setAccessibleName("Menú de navegación")
         panel.menuButton.installEventFilter(self)
 
     def eventFilter(self, objeto, evento):

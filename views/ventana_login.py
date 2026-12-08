@@ -37,6 +37,8 @@ class VentanaLogin(QDialog, VentanaBase):
         self._autenticacion = autenticacion
         self.ui = Ui_LoginForm()
         self.ui.setupUi(self)
+        self.ui.txtUsuario.setAccessibleName("Nombre de usuario")
+        self.ui.txtPassword.setAccessibleName("Contraseña")
         self._tira_logo: QPixmap | None = QPixmap(str(RECURSOS_DIR / "anim_logo_tira.png"))
         reducir = preferencias.reducir_animaciones()
         self._indice_cuadro = self.CUADROS_TIRA - 1 if reducir else 0
