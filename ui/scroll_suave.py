@@ -1,11 +1,29 @@
 from __future__ import annotations
 
+import sys
+
 from PyQt6.QtCore import QEasingCurve, QEvent, QObject, QPropertyAnimation, Qt
 from PyQt6.QtGui import QWheelEvent
 from PyQt6.QtWidgets import QAbstractScrollArea, QAbstractItemView, QApplication, QScrollBar
 
+from services.preferencias import CLAVE_REDUCIR_ANIMACIONES, reducir_animaciones
+
 DURACION_MS = 150
 PASO_RUEDA_PX = 40
+
+
+def _windows_reduce_animaciones(consulta=None) -> bool:
+    """SPI_GETCLIENTAREAANIMATION: un fallo de consulta no anula la opción local."""
+    if sys.platform != "win32" and consulta is None:
+        return False
+    import ctypes
+
+    try:
+        consulta = consulta or ctypes.windll.user32.SystemParametersInfoW
+        habilitadas = ctypes.c_int(1)
+        return bool(consulta(0x1042, 0, ctypes.byref(habilitadas), 0)) and not habilitadas.value
+    except (AttributeError, OSError):
+        return False
 
 
 def _vista(objeto: QObject) -> QAbstractItemView | None:
@@ -37,6 +55,7 @@ class FiltroScrollSuave(QObject):
 
     def __init__(self, padre: QObject | None = None) -> None:
         super().__init__(padre)
+        self._reducir_al_inicio = reducir_animaciones()
         self._animaciones: dict[int, QPropertyAnimation] = {}
         self._pendiente: dict[int, int] = {}
 
@@ -82,6 +101,11 @@ class FiltroScrollSuave(QObject):
         if modo != QAbstractItemView.ScrollMode.ScrollPerPixel or pixeles == 0:
             return False
         if not evento.pixelDelta().isNull():
+            self._detener(barra)
+            barra.setValue(barra.value() - pixeles)
+            return True
+        local = QApplication.instance().property(CLAVE_REDUCIR_ANIMACIONES)
+        if (self._reducir_al_inicio if local is None else local) or _windows_reduce_animaciones():
             self._detener(barra)
             barra.setValue(barra.value() - pixeles)
             return True

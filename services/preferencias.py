@@ -8,6 +8,7 @@ from config import DATA_DIR
 ARCHIVO_PREFERENCIAS: Path = DATA_DIR / "preferencias.json"
 CLAVE_MODO_TACTIL = "modo_tactil"
 CLAVE_MODO_OSCURO = "modo_oscuro"
+CLAVE_REDUCIR_ANIMACIONES = "reducir_animaciones"
 CLAVE_MOSTRAR_RELOJ = "mostrar_reloj"
 CLAVE_POSICION_MENU = "posicion_menu"
 CLAVE_FOTOS_EN_LINEA = "fotos_en_linea"
@@ -64,6 +65,16 @@ def modo_oscuro(ruta: Path | None = None) -> bool:
 def guardar_modo_oscuro(activo: bool, ruta: Path | None = None) -> bool:
     datos = leer(ruta)
     datos[CLAVE_MODO_OSCURO] = bool(activo)
+    return guardar(datos, ruta)
+
+
+def reducir_animaciones(ruta: Path | None = None) -> bool:
+    return leer(ruta).get(CLAVE_REDUCIR_ANIMACIONES, False) is True
+
+
+def guardar_reducir_animaciones(activo: bool, ruta: Path | None = None) -> bool:
+    datos = leer(ruta)
+    datos[CLAVE_REDUCIR_ANIMACIONES] = bool(activo)
     return guardar(datos, ruta)
 
 

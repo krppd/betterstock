@@ -41,6 +41,7 @@ from services.gestor_anulaciones import MENSAJE_SIN_SERVICIO, GestorAnulaciones
 from services.gestor_comercio import GestorComercio
 from services.impresion import imprimir_codigo_anulacion
 from services.preferencias import (
+    CLAVE_REDUCIR_ANIMACIONES,
     PAPEL_TICKET_58MM,
     PAPEL_TICKET_80MM,
     PAPEL_TICKET_A4,
@@ -50,6 +51,8 @@ from services.preferencias import (
     guardar_mostrar_reloj,
     guardar_papel_ticket,
     guardar_posicion_menu,
+    guardar_reducir_animaciones,
+    reducir_animaciones,
     mostrar_reloj,
     papel_ticket,
 )
@@ -285,6 +288,18 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         self.swMostrarReloj.setChecked(mostrar_reloj())
         fila.addWidget(self.swMostrarReloj)
         disposicion.addLayout(fila)
+
+        fila_movimiento = QHBoxLayout()
+        etiqueta = BodyLabel("Reducir animaciones de desplazamiento", grupo)
+        etiqueta.setWordWrap(True)
+        fila_movimiento.addWidget(etiqueta, 1)
+        self.swReducirAnimaciones = SwitchButton(grupo)
+        self.swReducirAnimaciones.setAccessibleName(etiqueta.text())
+        self.swReducirAnimaciones.setOnText("Sí")
+        self.swReducirAnimaciones.setOffText("No")
+        self.swReducirAnimaciones.setChecked(reducir_animaciones())
+        fila_movimiento.addWidget(self.swReducirAnimaciones)
+        disposicion.addLayout(fila_movimiento)
 
         self._agregar_seccion(grupo)
 
@@ -758,6 +773,10 @@ class VentanaConfiguracion(QDialog, VentanaBase):
             guardar_modo_oscuro(self.chkModoOscuro.isChecked())
         if hasattr(self, "swMostrarReloj"):
             guardar_mostrar_reloj(self.swMostrarReloj.isChecked())
+        if hasattr(self, "swReducirAnimaciones"):
+            reducir = self.swReducirAnimaciones.isChecked()
+            if guardar_reducir_animaciones(reducir):
+                QApplication.instance().setProperty(CLAVE_REDUCIR_ANIMACIONES, reducir)
         if hasattr(self, "swFotosEnLinea"):
             guardar_fotos_en_linea(self.swFotosEnLinea.isChecked())
         if hasattr(self, "cmbPapelTicket"):

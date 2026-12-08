@@ -276,3 +276,58 @@ def test_el_filtro_no_consume_el_teclado(aplicacion: QApplication, filtro: Espia
         QCoreApplication.sendEvent(tabla, QKeyEvent(QEvent.Type.KeyPress, tecla, Qt.KeyboardModifier.NoModifier))
     assert vistos
     assert not any(vistos)
+
+
+@pytest.mark.parametrize("sistema,local", [(True, False), (False, True)])
+def test_movimiento_reducido_desplaza_sin_espera(aplicacion, filtro, monkeypatch, sistema, local):
+    from services.preferencias import CLAVE_REDUCIR_ANIMACIONES
+    monkeypatch.setattr("ui.scroll_suave._windows_reduce_animaciones", lambda: sistema)
+    anterior = aplicacion.property(CLAVE_REDUCIR_ANIMACIONES)
+    aplicacion.setProperty(CLAVE_REDUCIR_ANIMACIONES, local)
+    try:
+        tabla = tabla_pixel(300, 4)
+        tabla.show()
+        aplicacion.processEvents()
+        barra = tabla.verticalScrollBar()
+        barra.setValue(200)
+        rueda(tabla.viewport())
+        assert barra.value() == 160
+    finally:
+        aplicacion.setProperty(CLAVE_REDUCIR_ANIMACIONES, anterior)
+
+
+def test_consulta_de_animaciones_windows():
+    from ui.scroll_suave import _windows_reduce_animaciones
+    def desactivadas(accion, reservado, puntero, flags):
+        import ctypes
+        assert accion == 0x1042
+        ctypes.cast(puntero, ctypes.POINTER(ctypes.c_int))[0] = 0
+        return 1
+
+    assert _windows_reduce_animaciones(desactivadas)
+    assert not _windows_reduce_animaciones(lambda *args: 0)
+
+
+def test_configuracion_persiste_movimiento_al_guardar(aplicacion, tmp_path, monkeypatch):
+    from services import preferencias
+    from repositories.comercio_repositorio import ComercioRepositorio
+    from services.gestor_comercio import GestorComercio
+    from views.ventana_configuracion import VentanaConfiguracion
+    monkeypatch.setattr(preferencias, "ARCHIVO_PREFERENCIAS", tmp_path / "preferencias.json")
+    gestor = GestorComercio(ComercioRepositorio(tmp_path / "comercio.db"))
+    gestor.inicializar()
+    gestor.configurar("Kiosco")
+    ventana = VentanaConfiguracion(gestor)
+    anterior = aplicacion.property(preferencias.CLAVE_REDUCIR_ANIMACIONES)
+    try:
+        ventana.swReducirAnimaciones.setChecked(True)
+        assert not preferencias.reducir_animaciones()
+        ventana.ui.btnGuardar.click()
+        assert preferencias.reducir_animaciones()
+        assert aplicacion.property(preferencias.CLAVE_REDUCIR_ANIMACIONES) is True
+        nueva = VentanaConfiguracion(gestor)
+        assert nueva.swReducirAnimaciones.isChecked()
+        nueva.close()
+    finally:
+        ventana.close()
+        aplicacion.setProperty(preferencias.CLAVE_REDUCIR_ANIMACIONES, anterior)
