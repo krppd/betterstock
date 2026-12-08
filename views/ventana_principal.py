@@ -244,15 +244,6 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
     def _actualizar_reloj(self) -> None:
         self._reloj.setText(QtCore.QDateTime.currentDateTime().toString("dd/MM/yyyy HH:mm"))
 
-    def statusBar(self):
-        class _StatusBarDummy:
-            def __init__(self, reloj: QLabel) -> None:
-                self._reloj = reloj
-
-            def addPermanentWidget(self, w: QWidget) -> None:
-                pass
-        return _StatusBarDummy(self._reloj)
-
     @staticmethod
     def _crear_avatar_comercio(color_fondo: str = "#1E8149", tam: int = 64) -> QPixmap:
         """Genera un avatar nítido con un icono vectorial de comercio/tienda."""
@@ -443,9 +434,6 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         oscuro = not isDarkTheme()
         self._aplicar_tema(oscuro)
         preferencias.guardar_modo_oscuro(oscuro)
-
-    def resizeEvent(self, evento: QtCore.QResizeEvent) -> None:
-        super().resizeEvent(evento)
 
     def _marcar_activa(self, nombre: str) -> None:
         if not nombre:
