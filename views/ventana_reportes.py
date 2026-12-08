@@ -39,6 +39,7 @@ class VentanaReportes(QWidget, VentanaBase):
             campo.setToolTip("Hacé clic para elegir la fecha, o escribila yyyy/mm/dd")
 
         self.ui.lblTotal.setFont(fuente(TAMANO_SMALL, negrita=True, tabular=True))
+        self.ui.horizontalLayout_2.setStretch(0, 1)
         self.ui.lblTotal.setVisible(self._admin)
 
         self.filtrar_reportes()

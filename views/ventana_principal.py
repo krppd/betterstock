@@ -35,6 +35,7 @@ from qfluentwidgets import (
     FluentWindow,
     NavigationAvatarWidget,
     NavigationItemPosition,
+    PushButton,
     Theme,
     isDarkTheme,
 )
@@ -54,13 +55,14 @@ from services import preferencias
 from services.turnos import ServicioTurnos
 from ui.estilo_ventana import aplicar_estilo_ventana
 from ui.estilos import (
+    ESCALA_NORMAL,
     TAMANO_SMALL,
     escala,
     fuente,
 )
 from ui.fluent import color, conectar_tema
 from ui.gestor_tema import obtener_gestor
-from ui.widgets.toast import Fila
+from ui.widgets.toast import ContenidoAviso, Fila
 from utils.formato import formatear_cantidad
 from views.ventana_alertas import VentanaAlertas
 from views.ventana_base import VentanaBase
@@ -128,6 +130,7 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
     LADO_BOTON_MENU = 24
 
     sesion_cerrada = pyqtSignal()
+    _stock_cambiado = pyqtSignal()
 
     def __init__(
         self,
@@ -168,6 +171,7 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         self._paginas_instanciadas: dict[str, QWidget] = {}
         self._indices: dict[str, int] = {}
         self._aviso_stock_id: int | None = None
+        self._estado_aviso_stock: tuple[list[Fila], int] | None = None
 
         self.setWindowTitle("BetterStock")
         self.setWindowIcon(QIcon(str(RECURSOS_DIR / "logo_u.png")))
@@ -194,6 +198,12 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         self._timer_alertas = QtCore.QTimer(self)
         self._timer_alertas.setSingleShot(True)
         self._timer_alertas.timeout.connect(self.verificar_alertas)
+        # Varias líneas de una venta o un recuento requieren una sola lectura.
+        self._stock_cambiado.connect(self._programar_alertas)
+        self._desconectar_alertas = gestor_stock.repositorio_productos.observar_cambios(
+            self._stock_cambiado.emit)
+        self.destroyed.connect(self._desconectar_alertas)
+        self._paginas.currentChanged.connect(self._al_cambiar_pagina)
         self._timer_alertas.start(500)
 
     def _armar_menu_hamburguesa(self) -> None:
@@ -463,6 +473,8 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
 
     def closeEvent(self, evento: QCloseEvent) -> None:
         self._timer_refuerzo.stop()
+        self._timer_alertas.stop()
+        self._desconectar_alertas()
         super().closeEvent(evento)
         if self._cierre_controlado:
             return
@@ -485,25 +497,42 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         if respuesta == QMessageBox.StandardButton.Yes:
             self.sesion_cerrada.emit()
 
+    def _programar_alertas(self) -> None:
+        self._timer_alertas.start(0)
+
+    def _al_cambiar_pagina(self, indice: int) -> None:
+        pagina = self._paginas.widget(indice)
+        if pagina is not None and pagina.objectName() in {"inicio", "productos"}:
+            self._programar_alertas()
+
     def verificar_alertas(self) -> None:
         criticos = self._gestor_stock.productos_criticos()
         if not criticos:
             if self._aviso_stock_id is not None:
                 self._host_avisos().descartar(self._aviso_stock_id)
                 self._aviso_stock_id = None
+            self._estado_aviso_stock = None
             return
+        filas = self.armar_filas_stock(criticos, self.MAXIMO_ALERTAS_EN_MENSAJE, incluir_resumen=False)
+        omitidas = len(criticos) - len(filas)
+        if (filas, omitidas) == self._estado_aviso_stock:
+            return
+        contenido = ContenidoAviso(TEXTO_ALERTA_STOCK, filas, filas_omitidas=omitidas)
+        boton = PushButton("Ver productos", contenido)
+        boton.clicked.connect(self.abrir_productos)
+        contenido.layout().addWidget(boton, alignment=Qt.AlignmentFlag.AlignLeft)
+        self._estado_aviso_stock = (filas, omitidas)
         self._aviso_stock_id = self.avisar(
             "",
             titulo="Alerta de stock",
             tipo="warning",
             key="stock",
             duracion=0,
-            filas=self.armar_filas_stock(criticos, self.MAXIMO_ALERTAS_EN_MENSAJE),
-            intro=TEXTO_ALERTA_STOCK,
+            contenido=contenido,
         )
 
     @staticmethod
-    def armar_filas_stock(criticos: list[Producto], maximo: int) -> list[Fila]:
+    def armar_filas_stock(criticos: list[Producto], maximo: int, *, incluir_resumen: bool = True) -> list[Fila]:
         ordenados = sorted(criticos, key=lambda p: (
             p.stock_actual > 0,
             p.stock_actual / p.stock_minimo if p.stock_minimo else 0,
@@ -518,7 +547,7 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
             )
             for p in ordenados[:maximo]
         ]
-        if len(ordenados) > maximo:
+        if incluir_resumen and len(ordenados) > maximo:
             filas.append(Fila(f"+{len(ordenados) - maximo} más"))
         return filas
 
@@ -526,6 +555,7 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         self.switchTo(self._dashboard)
         self.navigationInterface.setCurrentItem("inicio")
         self._dashboard.al_mostrar()
+        self._programar_alertas()
 
     def abrir_ajustes(self) -> None:
         if self._permiso and self._permiso != Usuario.PERMISO_ADMIN:
@@ -571,6 +601,7 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
             "productos",
             lambda: VentanaProductos(self._gestor_stock, self._permiso),
         )
+        self._programar_alertas()
 
     def abrir_movimientos(self) -> None:
         def fabricar() -> VentanaMovimientos:
@@ -636,7 +667,7 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
             pagina = fabricar()
             pagina.setObjectName(nombre)
             minimo = pagina.minimumSize()
-            if escala() != 1.0 and not minimo.isEmpty():
+            if escala() > ESCALA_NORMAL and not minimo.isEmpty():
                 pagina.setMinimumSize(round(minimo.width() * escala()), minimo.height())
             self._paginas.addWidget(pagina)
             indice = self._paginas.indexOf(pagina)

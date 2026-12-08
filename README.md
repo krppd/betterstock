@@ -126,4 +126,4 @@ python scripts\verificar_todo.py
 
 Pull requests are welcome. Please keep each pull request to a single commit (squash merge), document the reason for any behavioral change in the commit body, and ensure all unit and visual tests pass without relying on skipped tests. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/overview.md](docs/overview.md) for full contribution guidelines.
 
-The interface uses the [Inter](https://github.com/rsms/inter) typeface by Rasmus Andersson, licensed under the [SIL Open Font License 1.1](Recursos/fuentes/OFL.txt).
+The interface uses the [Geist](https://github.com/vercel/geist-font) typeface by the Geist Project Authors, licensed under the [SIL Open Font License 1.1](Recursos/fuentes/OFL.txt).

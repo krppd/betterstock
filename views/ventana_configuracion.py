@@ -300,7 +300,7 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         disposicion.addLayout(fila)
 
         fila_movimiento = QHBoxLayout()
-        etiqueta = BodyLabel("Reducir animaciones de desplazamiento", grupo)
+        etiqueta = BodyLabel("Reducir animaciones", grupo)
         etiqueta.setWordWrap(True)
         fila_movimiento.addWidget(etiqueta, 1)
         self.swReducirAnimaciones = SwitchButton(grupo)
@@ -789,6 +789,7 @@ class VentanaConfiguracion(QDialog, VentanaBase):
             reducir = self.swReducirAnimaciones.isChecked()
             if guardar_reducir_animaciones(reducir):
                 QApplication.instance().setProperty(CLAVE_REDUCIR_ANIMACIONES, reducir)
+                self.actualizar_movimiento_avisos(reducir)
         if hasattr(self, "swFotosEnLinea"):
             guardar_fotos_en_linea(self.swFotosEnLinea.isChecked())
         if hasattr(self, "cmbPapelTicket"):

@@ -5,8 +5,9 @@ from collections.abc import Callable, Sequence
 
 from PyQt6.QtCore import pyqtBoundSignal
 from PyQt6.QtGui import QBrush, QColor
-from PyQt6.QtWidgets import (QAbstractItemView, QHeaderView, QMessageBox, QTableWidget, QTableWidgetItem, QWidget)
+from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QHeaderView, QMessageBox, QTableWidget, QTableWidgetItem, QWidget)
 
+from services.preferencias import reducir_animaciones
 from ui.estilos import TAMANO_SMALL, fuente
 from ui.widgets.toast import Fila, HostAvisos
 from ui.widgets.toast.cola import ICONO_AUTO
@@ -58,9 +59,15 @@ class VentanaBase:
     def _host_avisos(self) -> HostAvisos:
         host = getattr(self, "_host_avisos_instancia", None)
         if host is None:
-            host = HostAvisos(self._contenedor_avisos())
+            host = HostAvisos(self._contenedor_avisos(), reduced_motion=reducir_animaciones())
             self._host_avisos_instancia = host
         return host
+
+    @staticmethod
+    def actualizar_movimiento_avisos(reducido: bool) -> None:
+        for ventana in QApplication.topLevelWidgets():
+            for host in ventana.findChildren(HostAvisos):
+                host.reduced_motion = reducido
 
     def _contenedor_avisos(self) -> QWidget:
         return self._como_widget()

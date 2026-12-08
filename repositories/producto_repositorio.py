@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import logging
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 from config import DATA_DIR
 from models.producto import Producto
 from repositories.sqlite import conectar, ruta_db
+
+logger = logging.getLogger(__name__)
 
 
 def _fila(fila) -> dict[str, str]:
@@ -33,6 +37,24 @@ _COLUMNAS_CANTIDAD = ("stock_actual", "stock_minimo")
 class ProductoRepositorio:
     def __init__(self, ruta_archivo: str | Path = DATA_DIR / "productos.csv") -> None:
         self._ruta_archivo = Path(ruta_archivo)
+        self._observadores: list[Callable[[], None]] = []
+
+    def observar_cambios(self, callback: Callable[[], None]) -> Callable[[], None]:
+        """Registra un aviso posterior al commit; devuelve cómo dejar de recibirlo."""
+        self._observadores.append(callback)
+
+        def desconectar() -> None:
+            if callback in self._observadores:
+                self._observadores.remove(callback)
+
+        return desconectar
+
+    def notificar_cambios(self) -> None:
+        for callback in tuple(self._observadores):
+            try:
+                callback()
+            except Exception:
+                logger.exception("No se pudo notificar un cambio de productos ya guardado")
 
     @property
     def ruta_archivo(self) -> Path:
@@ -130,14 +152,17 @@ class ProductoRepositorio:
             conexion.commit()
         finally:
             conexion.close()
+        self.notificar_cambios()
 
     def eliminar(self, codigo: str) -> None:
         conexion = conectar(ruta_db(self._ruta_archivo))
         try:
-            conexion.execute("DELETE FROM productos WHERE codigo = ?", (codigo,))
+            cursor = conexion.execute("DELETE FROM productos WHERE codigo = ?", (codigo,))
             conexion.commit()
         finally:
             conexion.close()
+        if cursor.rowcount:
+            self.notificar_cambios()
 
     def actualizar_precios(self, precios: dict[str, float]) -> None:
         if not precios:

@@ -27,10 +27,9 @@ from PyQt6.QtWidgets import (
 )
 from qfluentwidgets import isDarkTheme
 
-from ui.estilos import escala as escala_activa
 from ui.tema import familia
 from ui.widgets.toast.cola import ALIAS_TIPOS, TIPOS
-from ui.widgets.toast.contenido import ContenidoAviso
+from ui.widgets.toast.contenido import ContenidoAviso, escala_aviso
 from ui.widgets.toast.movimiento import Easing, liberar_motion, motion_of, prefers_reduced_motion
 
 MARGEN_SOMBRA = 18
@@ -277,6 +276,7 @@ class _BotoncitoCerrar(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.setAccessibleName("Cerrar aviso")
+        self.setToolTip("Cerrar aviso")
         self.al_pulsar: Callable[[], None] | None = None
 
     def mousePressEvent(self, evento: Any) -> None:
@@ -556,14 +556,14 @@ class Aviso(QWidget):
         tokens = tokens_variante(self._tipo, tint=tint, oscuro=self._oscuro)
         self._tokens = tokens
 
-        escala = min(escala_activa(), 1.5)
+        escala = escala_aviso()
         self._radio_actual = max(14, round(RADIO_BASE * escala))
         tam_titulo = round(10.5 * escala)
         tam_cuerpo = round(10.5 * escala)
         tam_cerrar = round(10 * escala)
         pad_h = round(16 * escala)
         pad_v = round(11 * escala)
-        fuente = f"'Segoe UI', '{familia()}'"
+        fuente = f"'{familia()}'"
 
         fg_color = QColor(tokens["fg"])
         hover_cerrar = (
@@ -596,7 +596,7 @@ class Aviso(QWidget):
         self._interior.setContentsMargins(pad_h, pad_v, pad_h, pad_v)
         self._interior.setSpacing(round(10 * escala))
         self._columna.setSpacing(round(2 * escala))
-        self._cerrar.setFixedSize(max(22, round(24 * escala)), max(22, round(24 * escala)))
+        self._cerrar.setFixedSize(max(24, round(24 * escala)), max(24, round(24 * escala)))
         self._icono.configurar(self._icono_nombre, tokens["fg"], escala)
         if isinstance(self._contenido, ContenidoAviso):
             self._contenido.actualizar_tema(
@@ -609,6 +609,8 @@ class Aviso(QWidget):
         if contenido is self._contenido:
             return
         if self._contenido is not None:
+            if isinstance(self._contenido, ContenidoAviso):
+                self._contenido.filas_actualizadas.disconnect(self.ajustar_tamano)
             self._layout_extra.removeWidget(self._contenido)
             self._contenido.setParent(None)
             self._contenido.deleteLater()
@@ -617,6 +619,7 @@ class Aviso(QWidget):
             self._layout_extra.addWidget(contenido)
             self._contenido = contenido
             if isinstance(contenido, ContenidoAviso):
+                contenido.filas_actualizadas.connect(self.ajustar_tamano)
                 fg = self._tokens["fg"]
                 fg_c = QColor(fg)
                 fg_tenue = f"rgba({fg_c.red()}, {fg_c.green()}, {fg_c.blue()}, 0.72)"
@@ -681,22 +684,31 @@ class Aviso(QWidget):
         )
         shell_w = max(1, ancho_total - 2 * MARGEN_SOMBRA)
         self._shell.setFixedWidth(shell_w)
-        self._shell.setMinimumHeight(0)
-        self._shell.setMaximumHeight(16777215)
-        for _ in range(2):
-            for caja in (self._body.layout(), self._shell.layout()):
-                if caja is not None:
-                    caja.activate()
-        shell_layout = self._shell.layout()
-        if shell_layout is not None and shell_layout.hasHeightForWidth():
-            shell_h = max(
-                shell_layout.minimumSize().height(),
-                shell_layout.heightForWidth(shell_w),
-            )
+        margenes = self._interior.contentsMargins()
+        columna_w = shell_w - margenes.left() - margenes.right()
+        for lateral in (self._icono, self._cerrar):
+            if not lateral.isHidden():
+                columna_w -= lateral.width() + self._interior.spacing()
+        columna_w = max(1, columna_w)
+        if isinstance(self._contenido, ContenidoAviso):
+            padre = self.parentWidget()
+            limite = round(padre.height() * 0.55) if padre else 500
+            extras = margenes.top() + margenes.bottom()
+            if not self._titulo.isHidden():
+                extras += self._titulo.heightForWidth(columna_w) + self._columna.spacing()
+            presupuesto = limite - MARGEN_SOMBRA_TOP - MARGEN_SOMBRA - extras
+            self._contenido.distribuir(columna_w, presupuesto)
+            shell_h = extras + self._contenido.height()
         else:
-            shell_h = self._shell.sizeHint().height()
+            shell_h = self._interior.heightForWidth(shell_w)
+            if shell_h < 0:
+                shell_h = self._interior.sizeHint().height()
+        for caja in (self._layout_extra, self._columna, self._interior, self._shell.layout()):
+            caja.invalidate()
         shell_h = max(1, shell_h)
         self._shell.setFixedHeight(shell_h)
+        self._shell.layout().activate()
+        self._interior.activate()
         total_h = MARGEN_SOMBRA_TOP + shell_h + MARGEN_SOMBRA
         self.setFixedHeight(total_h)
         if self.width() != ancho_total or self.height() != total_h:

@@ -86,7 +86,7 @@ class Easing:
 
         def evaluar(progreso: float) -> float:
             x = _clamp01(progreso)
-            if x == 0.0 or x == 1.0:
+            if x <= 0.0 or x >= 1.0:
                 return x
 
             t = x
@@ -208,7 +208,7 @@ class Channel:
         cfg = dict(config)
         if cfg.get("type") == "spring":
             v = float(cfg.get("velocity") or 0.0)
-            if v != 0.0:
+            if v:
                 direccion = cfg.get("direction")
                 signo = _signo(float(direccion)) if direccion is not None else _signo(objetivo - self.current)
                 self.velocity = abs(v) * signo
