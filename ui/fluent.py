@@ -9,6 +9,11 @@ Uso:
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+from types import MethodType
+from weakref import WeakMethod
+
+from PyQt6.QtCore import QObject
 from qfluentwidgets import isDarkTheme, qconfig
 
 
@@ -78,13 +83,28 @@ def color(nombre: str) -> str:
     return nombre
 
 
-def conectar_tema(callback) -> None:
-    """Llama `callback` ahora y cada vez que cambia el tema Fluent."""
-    try:
+def conectar_tema(callback: Callable[[], None]) -> None:
+    """Aplica el tema y sus cambios sin extender la vida del dueño del método."""
+    callback()
+    if not isinstance(callback, MethodType):
         qconfig.themeChanged.connect(lambda *_: callback())
-    except Exception:
-        pass
-    try:
-        callback()
-    except Exception:
-        pass
+        return
+
+    conexion = None
+
+    def desconectar(*_) -> None:
+        nonlocal conexion
+        if conexion is not None:
+            QObject.disconnect(conexion)
+            conexion = None
+
+    referencia = WeakMethod(callback, desconectar)
+
+    def aplicar(*_) -> None:
+        metodo = referencia()
+        if metodo is not None:
+            metodo()
+
+    conexion = qconfig.themeChanged.connect(aplicar)
+    if isinstance(callback.__self__, QObject):
+        callback.__self__.destroyed.connect(desconectar)
