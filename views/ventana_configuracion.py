@@ -116,18 +116,24 @@ class _UiConfiguracion:
         self.lblNombre.setObjectName("lblNombre")
         self.txtNombre = LineEdit(ventana)
         self.txtNombre.setObjectName("txtNombre")
+        self.lblNombre.setBuddy(self.txtNombre)
+        self.txtNombre.setAccessibleName(self.lblNombre.text())
         self.txtNombre.setPlaceholderText("Ej: verdulería de barrio")
 
         self.lblDireccion = BodyLabel("Dirección", ventana)
         self.lblDireccion.setObjectName("lblDireccion")
         self.txtDireccion = LineEdit(ventana)
         self.txtDireccion.setObjectName("txtDireccion")
+        self.lblDireccion.setBuddy(self.txtDireccion)
+        self.txtDireccion.setAccessibleName(self.lblDireccion.text())
         self.txtDireccion.setPlaceholderText("Ej: artube 1232")
 
         self.lblCampoCuit = BodyLabel("CUIT", ventana)
         self.lblCampoCuit.setObjectName("lblCampoCuit")
         self.txtCuit = LineEdit(ventana)
         self.txtCuit.setObjectName("txtCuit")
+        self.lblCampoCuit.setBuddy(self.txtCuit)
+        self.txtCuit.setAccessibleName(self.lblCampoCuit.text())
         self.txtCuit.setPlaceholderText("Ej: 30-12345678-9")
         self.lblCuit = BodyLabel("", ventana)
         self.lblCuit.setObjectName("lblCuit")
@@ -138,6 +144,8 @@ class _UiConfiguracion:
         self.lblTelefono.setObjectName("lblTelefono")
         self.txtTelefono = LineEdit(ventana)
         self.txtTelefono.setObjectName("txtTelefono")
+        self.lblTelefono.setBuddy(self.txtTelefono)
+        self.txtTelefono.setAccessibleName(self.lblTelefono.text())
         self.txtTelefono.setPlaceholderText("Ej: 1166666666")
 
         self.lblError = BodyLabel("", ventana)
@@ -283,6 +291,7 @@ class VentanaConfiguracion(QDialog, VentanaBase):
 
         self.swMostrarReloj = SwitchButton(grupo)
         self.swMostrarReloj.setObjectName("swMostrarReloj")
+        self.swMostrarReloj.setAccessibleName(lbl.text())
         self.swMostrarReloj.setOnText("Visible")
         self.swMostrarReloj.setOffText("Oculto")
         self.swMostrarReloj.setChecked(mostrar_reloj())
@@ -326,6 +335,7 @@ class VentanaConfiguracion(QDialog, VentanaBase):
 
         self.cmbPapelTicket = ComboBox(grupo)
         self.cmbPapelTicket.setObjectName("cmbPapelTicket")
+        self.cmbPapelTicket.setAccessibleName(lbl.text())
         for etiqueta, codigo in (
             ("Térmica 58 mm", PAPEL_TICKET_58MM),
             ("Térmica 80 mm", PAPEL_TICKET_80MM),
@@ -363,6 +373,7 @@ class VentanaConfiguracion(QDialog, VentanaBase):
 
         self.swFotosEnLinea = SwitchButton(grupo)
         self.swFotosEnLinea.setObjectName("swFotosEnLinea")
+        self.swFotosEnLinea.setAccessibleName(lbl.text())
         self.swFotosEnLinea.setOnText("Activado")
         self.swFotosEnLinea.setOffText("Apagado")
         self.swFotosEnLinea.setChecked(fotos_en_linea())
@@ -385,6 +396,7 @@ class VentanaConfiguracion(QDialog, VentanaBase):
 
         self.tblBackups = TableWidget(grupo)
         self.tblBackups.setObjectName("tblBackups")
+        self.tblBackups.setAccessibleName("Copias de seguridad disponibles")
         self.tblBackups.setColumnCount(3)
         self.tblBackups.setHorizontalHeaderLabels(["Copia", "Fecha y hora", "Tamaño"])
         self.tblBackups.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -525,6 +537,7 @@ class VentanaConfiguracion(QDialog, VentanaBase):
 
         self.tblCodigos = TableWidget(grupo)
         self.tblCodigos.setObjectName("tblCodigos")
+        self.tblCodigos.setAccessibleName("Códigos de anulación")
         self.tblCodigos.setColumnCount(3)
         self.tblCodigos.setHorizontalHeaderLabels(["Supervisor", "Fecha", "Estado"])
         self.tblCodigos.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
