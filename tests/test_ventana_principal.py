@@ -148,6 +148,20 @@ def test_marco_y_refuerzo_segun_el_sistema(principal) -> None:
     assert not principal._timer_refuerzo.isActive()
 
 
+def test_event_filter_ignora_eventos_de_qwindow(principal) -> None:
+    # El filtro recibe también eventos del QWindow nativo: isAncestorOf
+    # solo acepta QWidget y explotaba en cada release de botón derecho.
+    from PyQt6.QtCore import QEvent, QPointF
+    from PyQt6.QtGui import QMouseEvent, QWindow
+
+    evento = QMouseEvent(
+        QEvent.Type.MouseButtonRelease, QPointF(10, 10), QPointF(10, 10),
+        Qt.MouseButton.RightButton, Qt.MouseButton.RightButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    assert principal.eventFilter(QWindow(), evento) is False
+
+
 def test_menu_titulo_acciones_y_habilitacion(principal) -> None:
     menu = principal._crear_menu_titulo()
     textos = [a.text() for a in menu.actions() if not a.isSeparator()]

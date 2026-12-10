@@ -275,6 +275,7 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         if (
             evento.type() == QEvent.Type.MouseButtonRelease
             and evento.button() == Qt.MouseButton.RightButton
+            and isinstance(objeto, QWidget)
             and (objeto is self.titleBar or self.titleBar.isAncestorOf(objeto))
         ):
             self._mostrar_menu_titulo(evento.globalPosition().toPoint())
