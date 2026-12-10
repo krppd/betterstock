@@ -73,7 +73,7 @@ def _ps_quote(texto: str) -> str:
 
 
 def _registrar_app() -> None:
-    exe = sys.executable if getattr(sys, "frozen", False) else sys.executable
+    exe = sys.executable
     args = "" if getattr(sys, "frozen", False) else f' "{Path(__file__).resolve().parent.parent / "app.py"}"'
     destino = _ruta_shortcut()
     destino.parent.mkdir(parents=True, exist_ok=True)
