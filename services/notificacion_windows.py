@@ -4,6 +4,7 @@ import base64
 import os
 import subprocess
 import sys
+import threading
 import xml.sax.saxutils as sax
 from pathlib import Path
 
@@ -13,6 +14,7 @@ ACCION_URL = "bs://alertas"
 _SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _REGISTRO_OK = False
 _REGISTRO_FALLIDO = False
+_REGISTRO_EN_CURSO = False
 
 
 def construir_xml(
@@ -150,21 +152,33 @@ def _leer_app_id() -> str:
     return (proceso.stdout or "").strip()
 
 
+def _registrar_en_segundo_plano() -> None:
+    global _REGISTRO_OK, _REGISTRO_FALLIDO, _REGISTRO_EN_CURSO
+    try:
+        registrar_protocolo()
+        if not _ruta_shortcut().exists() or _leer_app_id() != APP_ID:
+            _registrar_app()
+        _REGISTRO_OK = True
+    except Exception:
+        _REGISTRO_FALLIDO = True
+    finally:
+        _REGISTRO_EN_CURSO = False
+
+
 def mostrar_toast(titulo: str, mensaje: str, accion_texto: str = "Ver alertas") -> None:
     if sys.platform != "win32":
         raise RuntimeError("las notificaciones nativas son solo de Windows")
-    global _REGISTRO_OK, _REGISTRO_FALLIDO
+    global _REGISTRO_EN_CURSO
     if _REGISTRO_FALLIDO:
         raise RuntimeError("registro de app ya fallo en esta sesion")
     if not _REGISTRO_OK:
-        try:
-            registrar_protocolo()
-            if not _ruta_shortcut().exists() or _leer_app_id() != APP_ID:
-                _registrar_app()
-            _REGISTRO_OK = True
-        except Exception:
-            _REGISTRO_FALLIDO = True
-            raise
+        # Registrar por COM/PowerShell puede tardar segundos: nunca en el
+        # hilo de la UI. El llamador cae a la bandeja esta vez y la
+        # notificacion nativa llega a partir del registro completo.
+        if not _REGISTRO_EN_CURSO:
+            _REGISTRO_EN_CURSO = True
+            threading.Thread(target=_registrar_en_segundo_plano, daemon=True).start()
+        raise RuntimeError("registro de app en curso")
     xml = construir_xml(titulo, mensaje, accion_texto)
     script = (
         "$ErrorActionPreference = 'Stop'\n"
