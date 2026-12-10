@@ -74,6 +74,7 @@ def test_configuracion_fluent_recurre_a_api_publica(aplicacion_global, monkeypat
 
     temas = []
     colores = []
+    monkeypatch.setattr(estilos, "acento_sistema_win10", lambda: None)
     monkeypatch.setattr(qfluentwidgets, "qconfig", SimpleNamespace())
     monkeypatch.setattr(gestor_tema, "setTheme", lambda tema, **kw: temas.append(tema))
     monkeypatch.setattr(qfluentwidgets, "setThemeColor", lambda color, **kw: colores.append(color))
