@@ -55,6 +55,39 @@ def principal(gestores, aplicacion) -> VentanaPrincipal:
     vista.deleteLater()
 
 
+def test_login_aceptado_sin_usuario_no_abre_principal(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from PyQt6.QtWidgets import QDialog
+
+    import app as modulo_app
+    from app import Aplicacion
+
+    falsa = Aplicacion.__new__(Aplicacion)
+    falsa._primer_usuario = lambda: None
+    falsa._autenticacion = SimpleNamespace(usuario_actual=None)
+
+    class LoginFalso:
+        def __init__(self, autenticacion) -> None:
+            pass
+
+        def exec(self) -> int:
+            return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modulo_app, "VentanaLogin", LoginFalso)
+    assert falsa._iniciar_sesion() is None
+
+
+def test_accion_desde_argumentos_protocolo() -> None:
+    from app import _accion_desde_argumentos
+
+    assert _accion_desde_argumentos(["bs://alertas"]) == "alertas"
+    assert _accion_desde_argumentos(["betterstock://alertas"]) == "alertas"
+    assert _accion_desde_argumentos(["bs://"]) == "activar"
+    assert _accion_desde_argumentos(["--otra"]) is None
+    assert _accion_desde_argumentos([]) is None
+
+
 def test_credenciales_ejemplo():
     for nombre, permiso in (
         ("admin", Usuario.PERMISO_ADMIN),

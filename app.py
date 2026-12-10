@@ -4,9 +4,10 @@ import sys
 from pathlib import Path
 
 from PyQt6.QtGui import QIcon
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QDialog
 
-from config import DATA_DIR, RECURSOS_DIR
+from config import DATA_DIR, OUTPUT_DIR, RECURSOS_DIR
 from repositories.caja_movimiento_repositorio import CajaMovimientoRepositorio
 from repositories.categoria_repositorio import CategoriaRepositorio
 from repositories.cierre_repositorio import CierreRepositorio
@@ -33,6 +34,7 @@ from services.preferencias import ESCALA_NORMAL, escala_modo_tactil
 from ui.compat_fluent import aplicar_parches
 from ui.estilos import aplicar_escala, escala
 from ui.gestor_tema import GestorTema
+from ui.estilo_ventana import es_windows_10, instalar_filtro_titulo_oscuro
 from ui.scroll_suave import instalar_scroll_suave
 from views.ventana_configuracion import VentanaConfiguracion
 from views.ventana_login import VentanaLogin
@@ -40,15 +42,50 @@ from views.ventana_primer_usuario import VentanaPrimerUsuario
 from views.ventana_principal import VentanaPrincipal
 
 
+_SERVIDOR_LOCAL = "BetterStockPOS"
+
+
+def _accion_desde_argumentos(argumentos: list[str]) -> str | None:
+    for arg in argumentos:
+        if arg.startswith("bs://") or arg.startswith("betterstock://"):
+            destino = arg.split("://", 1)[1].strip("/")
+            return destino or "activar"
+    return None
+
+
 class Aplicacion:
 
     def __init__(self, argumentos: list[str], carpeta_datos: Path = DATA_DIR) -> None:
+        if sys.platform == "win32":
+            try:
+                import ctypes
+
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                    "BetterStock.POS"
+                )
+            except Exception:
+                pass
         self._qt = QApplication(argumentos)
-        self._qt.setWindowIcon(QIcon(str(RECURSOS_DIR / "logo_u.png")))
+        self._accion_pendiente: str | None = _accion_desde_argumentos(argumentos)
+        self._salir_por_instancia = False
+        self._servidor_local: QLocalServer | None = None
+        if self._detectar_instancia_previa():
+            self._salir_por_instancia = True
+        else:
+            self._iniciar_servidor_local()
+        _icono = RECURSOS_DIR / "icono.ico"
+        self._qt.setWindowIcon(
+            QIcon(str(_icono if _icono.exists() else RECURSOS_DIR / "logo_u.png"))
+        )
         aplicar_parches()
+        if es_windows_10():
+            # Desde el arranque: login, primer usuario y configuracion
+            # inicial tambien son ventanas con marco nativo.
+            instalar_filtro_titulo_oscuro()
         # La escala debe quedar fija antes de crear ventanas: cambiar el QSS
         # global con widgets vivos (login) hacía segfault en xcb.
         aplicar_escala(escala_modo_tactil())
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         self._gestor_tema = GestorTema(self._qt)
         self._gestor_tema.instalar()
         instalar_scroll_suave(self._qt)
@@ -97,6 +134,51 @@ class Aplicacion:
         self._anulaciones.inicializar()
         registrar_servicio(self._anulaciones)
 
+    def _detectar_instancia_previa(self) -> bool:
+        socket = QLocalSocket(self._qt)
+        socket.connectToServer(_SERVIDOR_LOCAL)
+        if not socket.waitForConnected(300):
+            return False
+        socket.write((self._accion_pendiente or "activar").encode())
+        socket.waitForBytesWritten(500)
+        socket.disconnectFromServer()
+        return True
+
+    def _iniciar_servidor_local(self) -> None:
+        servidor = QLocalServer(self._qt)
+        servidor.newConnection.connect(self._al_recibir_instancia)
+        if not servidor.listen(_SERVIDOR_LOCAL):
+            QLocalServer.removeServer(_SERVIDOR_LOCAL)
+            servidor.listen(_SERVIDOR_LOCAL)
+        self._servidor_local = servidor
+
+    def _al_recibir_instancia(self) -> None:
+        servidor = self._servidor_local
+        if servidor is None or not servidor.hasPendingConnections():
+            return
+        socket = servidor.nextPendingConnection()
+        socket.readyRead.connect(lambda: self._al_leer_instancia(socket))
+        socket.disconnected.connect(socket.deleteLater)
+
+    def _al_leer_instancia(self, socket: QLocalSocket) -> None:
+        accion = bytes(socket.readAll()).decode("utf-8", "replace").strip()
+        if accion:
+            self._accion_pendiente = accion
+        self._aplicar_accion_pendiente()
+
+    def _aplicar_accion_pendiente(self) -> None:
+        accion = self._accion_pendiente
+        self._accion_pendiente = None
+        ventana = getattr(self, "_ventana_principal", None)
+        if accion is None or ventana is None:
+            return
+        if ventana.isMinimized():
+            ventana.showNormal()
+        ventana.raise_()
+        ventana.activateWindow()
+        if accion == "alertas":
+            ventana.abrir_alertas()
+
     def _configurar_comercio(self) -> bool:
         if not self._gestor_comercio.necesita_configuracion():
             return True
@@ -104,6 +186,8 @@ class Aplicacion:
         return configuracion.exec() == QDialog.DialogCode.Accepted
 
     def ejecutar(self) -> int:
+        if getattr(self, "_salir_por_instancia", False):
+            return 0
         if not self._configurar_comercio():
             return 0
 
@@ -111,6 +195,7 @@ class Aplicacion:
         if sesion is None:
             return 0
         self._abrir_principal(*sesion)
+        self._aplicar_accion_pendiente()
         return self._qt.exec()
 
     def _iniciar_sesion(self) -> tuple[str, str] | None:
@@ -121,7 +206,9 @@ class Aplicacion:
                 return None
             usuario = self._autenticacion.usuario_actual
             if usuario is None:
-                return "", ""
+                # Aceptado sin sesion valida: no abrir la principal con
+                # usuario vacio (quedaria operativa sin identidad).
+                return None
             sesion = (usuario.nombre, usuario.permiso)
         return sesion
 

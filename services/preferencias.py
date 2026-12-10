@@ -15,6 +15,16 @@ CLAVE_MOSTRAR_RELOJ = "mostrar_reloj"
 CLAVE_POSICION_MENU = "posicion_menu"
 CLAVE_FOTOS_EN_LINEA = "fotos_en_linea"
 CLAVE_PAPEL_TICKET = "papel_ticket"
+CLAVE_NOTIFICACIONES_NATIVAS = "notificaciones_nativas"
+CLAVE_SECTOR_NOTIFICACIONES = "sector_notificaciones_barra"
+SECTOR_NOTIFICACIONES_ICONO = "icono"
+SECTOR_NOTIFICACIONES_TEXTO = "texto"
+SECTOR_NOTIFICACIONES_OCULTO = "oculto"
+SECTORES_NOTIFICACIONES = (
+    SECTOR_NOTIFICACIONES_ICONO,
+    SECTOR_NOTIFICACIONES_TEXTO,
+    SECTOR_NOTIFICACIONES_OCULTO,
+)
 PAPEL_TICKET_58MM = "58mm"
 PAPEL_TICKET_80MM = "80mm"
 PAPEL_TICKET_A4 = "a4"
@@ -103,6 +113,29 @@ def fotos_en_linea(ruta: Path | None = None) -> bool:
 def guardar_fotos_en_linea(activo: bool, ruta: Path | None = None) -> bool:
     datos = leer(ruta)
     datos[CLAVE_FOTOS_EN_LINEA] = bool(activo)
+    return guardar(datos, ruta)
+
+
+def notificaciones_nativas(ruta: Path | None = None) -> bool:
+    return bool(leer(ruta).get(CLAVE_NOTIFICACIONES_NATIVAS, False))
+
+
+def guardar_notificaciones_nativas(activo: bool, ruta: Path | None = None) -> bool:
+    datos = leer(ruta)
+    datos[CLAVE_NOTIFICACIONES_NATIVAS] = bool(activo)
+    return guardar(datos, ruta)
+
+
+def sector_notificaciones_barra(ruta: Path | None = None) -> str:
+    valor = str(leer(ruta).get(CLAVE_SECTOR_NOTIFICACIONES, ""))
+    return valor if valor in SECTORES_NOTIFICACIONES else SECTOR_NOTIFICACIONES_ICONO
+
+
+def guardar_sector_notificaciones_barra(valor: str, ruta: Path | None = None) -> bool:
+    if valor not in SECTORES_NOTIFICACIONES:
+        raise ValueError(f"Sector de notificaciones invalido: {valor!r}.")
+    datos = leer(ruta)
+    datos[CLAVE_SECTOR_NOTIFICACIONES] = valor
     return guardar(datos, ruta)
 
 
