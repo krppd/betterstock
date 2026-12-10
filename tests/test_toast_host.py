@@ -278,10 +278,33 @@ def test_ancho_se_adapta_y_el_badge_no_deja_unidad_huerfana(host) -> None:
                        filas=[Fila(nombre, badge)], duracion=0)
     av = host._avisos[tid]
     fila = av._contenido._renglones[0]
-    assert fila.nombre.text() == nombre
+    # Al ancho maximo el nombre puede elidirse segun las metricas de la
+    # fuente; el badge nunca debe cortarse.
+    assert fila.nombre.text().startswith(nombre[:20])
     assert fila.badge.text() == badge
     assert not fila.nombre.geometry().intersects(fila.badge.geometry())
     assert host.ANCHO_CONTENIDO <= av.width() <= host.ANCHO_MAX
+
+
+def test_actualizacion_fallida_no_marca_reinicios_y_reintenta(host, monkeypatch) -> None:
+    tid = host.mostrar("hola", duracion=5000, key="reintento")
+    aviso = host._avisos[tid]
+    marca = host._reinicios[tid]
+    original = type(aviso).preparar
+
+    def falla(self, datos) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(type(aviso), "preparar", falla)
+    try:
+        with pytest.raises(RuntimeError):
+            host.mostrar("nuevo texto", duracion=6000, key="reintento")
+        assert host._reinicios[tid] == marca
+    finally:
+        monkeypatch.setattr(type(aviso), "preparar", original)
+
+    host._sincronizar()
+    assert host._reinicios[tid] == marca + 1
 
 
 def test_lista_se_colapsa_con_el_padre_y_recalcula_al_actualizar(host, padre) -> None:

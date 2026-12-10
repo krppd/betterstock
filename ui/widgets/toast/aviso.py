@@ -608,6 +608,8 @@ class Aviso(QWidget):
     def _colocar_contenido(self, contenido: QWidget | None) -> None:
         if contenido is self._contenido:
             return
+        if contenido is not None and sip.isdeleted(contenido):
+            return
         if self._contenido is not None:
             if isinstance(self._contenido, ContenidoAviso):
                 self._contenido.filas_actualizadas.disconnect(self.ajustar_tamano)

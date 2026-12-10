@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QPushButton, QWidget
@@ -39,12 +41,47 @@ def test_morph_arranca_en_posicion_y_tamano_del_origen(aplicacion_global) -> Non
     assert id_aviso not in host._morphing
     assert len(host.avisos) == 1
     assert not host.avisos[0]._en_morph
-    QTest.qWait(360)
+    # La restauracion es un fade con QTimer (10x30 ms): en Windows el
+    # temporizador puede demorar mas que el margen fijo de la espera.
+    limite = time.monotonic() + 2.0
+    while boton.graphicsEffect() is not None and time.monotonic() < limite:
+        QTest.qWait(50)
     assert boton.graphicsEffect() is None
 
     host.cerrar()
     padre.close()
     padre.deleteLater()
+
+def test_restaurar_conserva_el_efecto_previo(aplicacion_global) -> None:
+    from PyQt6.QtWidgets import QGraphicsOpacityEffect
+
+    from ui.widgets.toast.morph import hide_origin, restore_origin
+
+    padre = QWidget()
+    padre.resize(400, 200)
+    boton = QPushButton("Guardar", padre)
+    previo = QGraphicsOpacityEffect(boton)
+    previo.setOpacity(0.5)
+    boton.setGraphicsEffect(previo)
+    padre.show()
+    QTest.qWait(30)
+
+    hide_origin(boton)
+    efecto_oculto = boton.graphicsEffect()
+    assert efecto_oculto is not previo
+    assert efecto_oculto.opacity() == 0.0
+
+    restore_origin(boton)
+    # Qt destruye el efecto previo al instalar el nuevo: se recrea uno
+    # nuevo con la opacidad guardada, no el mismo objeto.
+    limite = time.monotonic() + 2.0
+    while boton.graphicsEffect() is efecto_oculto and time.monotonic() < limite:
+        QTest.qWait(50)
+    assert boton.graphicsEffect() is not None
+    assert boton.graphicsEffect().opacity() == 0.5
+    padre.close()
+    padre.deleteLater()
+
 
 def test_morph_settle_es_idempotente_y_cierra_overlay(aplicacion_global) -> None:
     padre = QWidget()

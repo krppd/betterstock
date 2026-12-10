@@ -748,6 +748,10 @@ class HostAvisos(QObject):
             options=self._morph_options,
             on_settle=_termino_morph,
         )
+        if ctrl is None:
+            self._morphing.discard(id)
+            self._slide_in(aviso, posicion, done)
+            return
         self._morph_controllers[id] = ctrl
 
     def _slide_in(
@@ -857,8 +861,9 @@ class HostAvisos(QObject):
         return aviso
 
     def _actualizar_aviso(self, aviso: Aviso, item: ItemAviso) -> None:
+        datos = self._datos(item)
         aviso.setFixedWidth(self._ancho(item))
-        aviso.preparar(self._datos(item))
+        aviso.preparar(datos)
         self._timers.limpiar(item.id)
         if not item.closing and item.duracion > 0:
             self._timers.iniciar(item.id, item.duracion)
@@ -880,8 +885,10 @@ class HostAvisos(QObject):
             if aviso is None:
                 self._crear_aviso(item)
             elif item.reinicios != self._reinicios.get(item.id, 0):
-                self._reinicios[item.id] = item.reinicios
+                # Marcar reinicios recien tras actualizar bien: si
+                # preparar() falla, el proximo _sincronizar reintenta.
                 self._actualizar_aviso(aviso, item)
+                self._reinicios[item.id] = item.reinicios
                 self.relayout(item.posicion)
 
         for item in lista:
@@ -959,6 +966,13 @@ class HostAvisos(QObject):
         self._reinicios.clear()
         self._saliendo.clear()
         self._expanded.clear()
+        for ref in (self._anunciador_amable_ref, self._anunciador_asertivo_ref):
+            anunciador = ref()
+            if anunciador is not None and not sip.isdeleted(anunciador):
+                anunciador.close()
+                anunciador.deleteLater()
+        if hasattr(self, "_dragging"):
+            self._dragging = None
         self._cola.descartar_todos()
 
     cerrar = destroy

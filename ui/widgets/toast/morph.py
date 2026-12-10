@@ -36,6 +36,7 @@ _PATRON_BG = re.compile(r"background(?:-color)?:\s*([^;}\n]+)")
 
 _origenes_efectos: dict[int, QGraphicsOpacityEffect] = {}
 _origenes_timers: dict[int, QTimer] = {}
+_origenes_previos: dict[int, float] = {}
 
 def _lerp(a: float, b: float, t: float) -> float:
     return a + (b - a) * t
@@ -109,6 +110,11 @@ def hide_origin(element: Any) -> None:
 
     efecto = _origenes_efectos.get(eid)
     if efecto is None or sip.isdeleted(efecto) or element.graphicsEffect() is not efecto:
+        # Qt borra el efecto anterior al instalar el nuevo: se conserva
+        # su opacidad para recrearlo al restaurar (ver restore_origin).
+        previo = element.graphicsEffect()
+        if previo is not None and isinstance(previo, QGraphicsOpacityEffect):
+            _origenes_previos[eid] = previo.opacity()
         efecto = QGraphicsOpacityEffect(element)
         element.setGraphicsEffect(efecto)
         _origenes_efectos[eid] = efecto
@@ -118,13 +124,19 @@ def hide_origin(element: Any) -> None:
 ocultar_origen = hide_origin
 
 def restore_origin(element: Any) -> None:
-    if not isinstance(element, QWidget) or sip.isdeleted(element):
-        return
     eid = id(element)
+    if not isinstance(element, QWidget) or sip.isdeleted(element):
+        _origenes_efectos.pop(eid, None)
+        _origenes_timers.pop(eid, None)
+        _origenes_previos.pop(eid, None)
+        return
     element.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
 
     efecto = _origenes_efectos.get(eid)
     if efecto is None or sip.isdeleted(efecto) or element.graphicsEffect() is not efecto:
+        _origenes_efectos.pop(eid, None)
+        _origenes_timers.pop(eid, None)
+        _origenes_previos.pop(eid, None)
         return
 
     pasos = 10
@@ -138,6 +150,7 @@ def restore_origin(element: Any) -> None:
             timer.stop()
             _origenes_efectos.pop(eid, None)
             _origenes_timers.pop(eid, None)
+            _origenes_previos.pop(eid, None)
             return
         indice[0] += 1
         t = min(1.0, indice[0] / pasos)
@@ -147,8 +160,14 @@ def restore_origin(element: Any) -> None:
             timer.deleteLater()
             _origenes_timers.pop(eid, None)
             _origenes_efectos.pop(eid, None)
+            previo = _origenes_previos.pop(eid, None)
             if element.graphicsEffect() is efecto:
-                element.setGraphicsEffect(None)
+                if previo is None:
+                    element.setGraphicsEffect(None)
+                else:
+                    restaurado = QGraphicsOpacityEffect(element)
+                    restaurado.setOpacity(previo)
+                    element.setGraphicsEffect(restaurado)
 
     timer.timeout.connect(_paso)
     timer.start()
@@ -369,7 +388,16 @@ def morph_desde_origen(
         overlay.estado[clave] = valor
         overlay.actualizar_geometria()
 
-    motion = create_motion(overlay.estado, on_change=_on_change)
+    try:
+        motion = create_motion(overlay.estado, on_change=_on_change)
+    except Exception:
+        if not sip.isdeleted(overlay):
+            overlay.hide()
+            overlay.deleteLater()
+        if not sip.isdeleted(aviso):
+            aviso.set_morphing(False)
+        restaurar_origen(origin)
+        return None
 
     travel = {
         "stiffness": float(config["stiffness"]),
