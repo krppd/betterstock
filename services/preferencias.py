@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from pathlib import Path
 
 from config import DATA_DIR
@@ -39,12 +40,18 @@ def leer(ruta: Path | None = None) -> dict:
 
 def guardar(datos: dict, ruta: Path | None = None) -> bool:
     destino = _ruta(ruta)
+    temporal = destino.with_name(destino.name + ".tmp")
     try:
         destino.parent.mkdir(parents=True, exist_ok=True)
-        destino.write_text(  # NOSONAR
+        temporal.write_text(  # NOSONAR
             json.dumps(datos, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8")
+        os.replace(temporal, destino)
     except OSError:
+        try:
+            temporal.unlink(missing_ok=True)
+        except OSError:
+            pass
         return False
     return True
 
