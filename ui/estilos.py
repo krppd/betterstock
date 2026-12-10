@@ -114,6 +114,8 @@ __all__ = [
 ]
 
 
+from ui.estilo_ventana import acento_sistema_win10
+
 ESCALA_NORMAL = 1.0
 PUNTO_MINIMO = 8
 
@@ -170,6 +172,16 @@ def _cargar_fuentes() -> str:
     if elegida != FAMILIA_FUENTE:
         _logger.warning("No se pudo cargar la fuente %s; se usará %s.",
                         FAMILIA_FUENTE, elegida or "la fuente de sustitución de Qt")
+    try:
+        from config import OUTPUT_DIR
+
+        # Sin crear carpetas: si output/ no existe, el log se omite
+        # (la app lo crea al arrancar, antes de instalar el tema).
+        (OUTPUT_DIR / "fuentes.log").write_text(
+            "\n".join(lineas), encoding="utf-8"
+        )
+    except OSError:
+        pass
     _fuentes_cache = (elegida, lineas, identificadores)
     return elegida
 
@@ -293,7 +305,9 @@ def aplicar_color_fluent(qt: QApplication | None = None, oscuro: bool | None = N
         from qfluentwidgets import qconfig, setThemeColor
     except ImportError:
         return
-    color = color_fluent(oscuro)
+    # En Win10 manda el acento de Personalizacion; el verde de marca
+    # queda para los tokens propios (botones primarios del QSS).
+    color = acento_sistema_win10() or color_fluent(oscuro)
     try:
         actual = qconfig.get(qconfig.themeColor)
         if actual is not None and QColor(actual).name() == QColor(color).name():

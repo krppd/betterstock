@@ -90,9 +90,9 @@ class GestorTema:
         self._qt = qt
         self._instalado = False
         self._compatibilidad_reducida = False
-        self._clave: tuple[bool, float, str] | None = None
+        self._clave: tuple[bool, float, str, str] | None = None
         self._escala: float | None = None
-        self._hojas: dict[tuple[bool, float, str], str] = {}
+        self._hojas: dict[tuple[bool, float, str, str], str] = {}
 
     def instalar(self, aplicar_hoja: bool = True) -> None:
         """Parchea Fluent y aplica el tema vigente una sola vez."""
@@ -115,14 +115,14 @@ class GestorTema:
         if escala != self._escala:
             self._hojas.clear()
             self._escala = escala
-        acento = estilos.color_fluent(oscuro)
-        self._fijar_qconfig(oscuro)
-        clave = (bool(oscuro), escala, acento)
+        acento = estilos.acento_sistema_win10() or estilos.color_fluent(oscuro)
+        familia = estilos._cargar_fuentes()
+        self._fijar_qconfig(oscuro, familia)
+        clave = (bool(oscuro), escala, acento, familia)
         if clave != self._clave:
             estilos._asegurar_estilo(self._qt)
-            familia = estilos._cargar_fuentes()
             self._qt.setPalette(estilos.paleta(oscuro))
-            self._qt.setStyleSheet(self._hoja_maestra(oscuro, escala, acento))
+            self._qt.setStyleSheet(self._hoja_maestra(oscuro, escala, acento, familia))
             self._qt.setFont(estilos.fuente(
                 estilos.TAMANO_BODY, familia=familia or estilos.FAMILIA_FUENTE))
             self._clave = clave
@@ -136,7 +136,7 @@ class GestorTema:
                 f"widget.setStyleSheet={_contadores['widget']} "
                 f"app.setStyleSheet={_contadores['global']}")
 
-    def _fijar_qconfig(self, oscuro: bool) -> None:
+    def _fijar_qconfig(self, oscuro: bool, familia: str = "") -> None:
         """Actualiza el estado de Fluent sin disparar el sweep de updateStyleSheet."""
         from ui import estilos
 
@@ -154,12 +154,31 @@ class GestorTema:
                 # El palette y QSS propios siguen disponibles.
                 pass
         estilos.aplicar_color_fluent(oscuro=oscuro)
+        if familia:
+            # Los widgets Fluent nacen con la fuente de qconfig
+            # (fontFamilies), no con la de la aplicacion: sin esto,
+            # BodyLabel, PushButton y LineEdit quedan en Segoe UI
+            # aunque la fuente cargada sea Geist. Va antes de crear
+            # widgets (el gestor se instala al arrancar) y de armar
+            # la hoja maestra, que cachea las reglas con esa familia.
+            try:
+                from qfluentwidgets import qconfig
 
-    def _hoja_maestra(self, oscuro: bool, escala: float, acento: str) -> str:
+                qconfig.set(
+                    qconfig.fontFamilies,
+                    [familia, "Segoe UI", "Microsoft YaHei", "PingFang SC"],
+                    save=False,
+                )
+            except Exception:
+                pass
+
+    def _hoja_maestra(
+        self, oscuro: bool, escala: float, acento: str, familia: str = ""
+    ) -> str:
         from ui import estilos
         from ui.tema import TEMA_APP, TEMA_APP_OSCURO
 
-        clave = (bool(oscuro), escala, acento)
+        clave = (bool(oscuro), escala, acento, familia)
         hoja = self._hojas.get(clave)
         if hoja is not None:
             return hoja

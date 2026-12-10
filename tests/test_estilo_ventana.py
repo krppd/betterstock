@@ -59,3 +59,54 @@ def test_filtro_de_titulo_se_instala_una_sola_vez(aplicacion: QApplication) -> N
     primero = aplicacion._bt_filtro_titulo
     instalar_filtro_titulo_oscuro()
     assert aplicacion._bt_filtro_titulo is primero
+
+
+def test_el_filtro_tolera_window_activate(aplicacion: QApplication) -> None:
+    from PyQt6.QtCore import QEvent
+
+    instalar_filtro_titulo_oscuro()
+    ventana = QWidget()
+    ventana.resize(300, 200)
+    ventana.show()
+    aplicacion.processEvents()
+    # No debe tumbar la app: el repintado diferido corre en el loop.
+    aplicacion.sendEvent(ventana, QEvent(QEvent.Type.WindowActivate))
+    aplicacion.processEvents()
+    ventana.close()
+
+
+def test_asegurar_menu_sistema_en_ventana(aplicacion: QApplication) -> None:
+    from ui.estilo_ventana import asegurar_menu_sistema
+
+    ventana = QWidget()
+    ventana.resize(300, 200)
+    ventana.show()
+    aplicacion.processEvents()
+    resultado = asegurar_menu_sistema(ventana)
+    if sys.platform == "win32":
+        assert resultado is True
+        from PyQt6.QtGui import QGuiApplication
+
+        if QGuiApplication.platformName() != "offscreen":
+            # Con QPA real el bit WS_SYSMENU queda en el estilo; en
+            # offscreen no hay HWND de verdad y la lectura da 0.
+            import ctypes
+            from ctypes import wintypes
+
+            obtener = ctypes.windll.user32.GetWindowLongPtrW
+            obtener.restype = ctypes.c_ssize_t
+            obtener.argtypes = (wintypes.HWND, ctypes.c_int)
+            estilo = obtener(wintypes.HWND(int(ventana.winId())), -16)
+            assert estilo & 0x00080000
+    else:
+        assert resultado is False
+    ventana.close()
+
+
+def test_acento_sistema_es_color_o_none() -> None:
+    import re
+
+    from ui.estilo_ventana import acento_sistema_win10
+
+    resultado = acento_sistema_win10()
+    assert resultado is None or re.fullmatch(r"#[0-9A-Fa-f]{6}", resultado)

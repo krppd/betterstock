@@ -191,3 +191,23 @@ def test_preferencia_mostrar_reloj_persistencia(tmp_path) -> None:
     assert preferencias.mostrar_reloj(ruta) is False
     assert preferencias.guardar_mostrar_reloj(True, ruta) is True
     assert preferencias.mostrar_reloj(ruta) is True
+
+
+def test_preferencia_notificaciones_nativas_persistencia(tmp_path) -> None:
+    ruta = tmp_path / "preferencias.json"
+    assert preferencias.notificaciones_nativas(ruta) is False
+    assert preferencias.guardar_notificaciones_nativas(True, ruta) is True
+    assert preferencias.notificaciones_nativas(ruta) is True
+    assert preferencias.guardar_notificaciones_nativas(False, ruta) is True
+    assert preferencias.notificaciones_nativas(ruta) is False
+
+
+def test_preferencia_sector_notificaciones_persistencia(tmp_path) -> None:
+    ruta = tmp_path / "preferencias.json"
+    assert preferencias.sector_notificaciones_barra(ruta) == "icono"
+    assert preferencias.guardar_sector_notificaciones_barra("texto", ruta) is True
+    assert preferencias.sector_notificaciones_barra(ruta) == "texto"
+    assert preferencias.guardar_sector_notificaciones_barra("oculto", ruta) is True
+    assert preferencias.sector_notificaciones_barra(ruta) == "oculto"
+    with pytest.raises(ValueError):
+        preferencias.guardar_sector_notificaciones_barra("basura", ruta)
