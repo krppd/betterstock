@@ -32,6 +32,11 @@ def _aplicacion_viva(aplicacion_global, monkeypatch, tmp_path_factory):
     ruta_tmp = tmp_path_factory.mktemp("pref") / "preferencias.json"
     monkeypatch.setattr(preferencias, "ARCHIVO_PREFERENCIAS", ruta_tmp)
     monkeypatch.setattr(preferencias, "modo_oscuro", lambda ruta=None: False)
+    # Hashing a costo de producción (12) en cada alta de usuario domina varios
+    # tests de sesión; a costo 4 el roundtrip de verificar se ejercita igual.
+    from models import usuario as usuario_modelo
+
+    monkeypatch.setattr(usuario_modelo, "COSTOS_BCRYPT", 4)
     return aplicacion_global
 
 

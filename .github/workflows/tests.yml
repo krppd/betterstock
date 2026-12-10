@@ -38,7 +38,7 @@ jobs:
       - name: Suite completa
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest tests/ -q -p no:randomly
+        run: python -m pytest tests/ -q -p no:randomly -n auto --dist loadfile
 
   static:
     runs-on: ubuntu-latest
@@ -52,7 +52,7 @@ jobs:
       - name: Dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install --only-binary :all: -r requirements-dev.txt
+          pip install --only-binary :all: bandit==1.9.4
       - name: Bandit
         run: bandit -r . -ll -c pyproject.toml
 
