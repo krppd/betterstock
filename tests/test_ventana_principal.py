@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from PyQt6.QtCore import QThreadPool, Qt
 from PyQt6.QtGui import QShortcut
 from PyQt6.QtWidgets import QApplication
 
@@ -26,6 +27,7 @@ from services.gestor_fiado import GestorFiado
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
 from services.turnos import ServicioTurnos
+from ui.estilo_ventana import es_windows_10
 from views.ventana_principal import VentanaPrincipal
 
 
@@ -131,11 +133,17 @@ def test_marcar_activa_ignora_rutas_invalidas_y_marca_las_validas(
     assert seleccionados == ["inicio"]
 
 
-def test_el_timer_de_refuerzo_se_arma_al_mostrar_y_se_detiene_al_cerrar(
-        principal) -> None:
+def test_marco_y_refuerzo_segun_el_sistema(principal) -> None:
+    from qfluentwidgets import FluentWindow
+
     principal.show()
     QApplication.processEvents()
-    assert principal._timer_refuerzo.isActive()
+    if es_windows_10():
+        assert not principal.windowFlags() & Qt.WindowType.FramelessWindowHint
+        assert not principal._timer_refuerzo.isActive()
+    else:
+        assert isinstance(principal, FluentWindow)
+        assert principal._timer_refuerzo.isActive()
 
     principal.permitir_cierre()
     principal.close()
@@ -202,6 +210,8 @@ def test_cobro_actualiza_una_sola_alerta_y_la_reposicion_la_retira(principal, mo
     for codigo in ("Yerba", "Mate"):
         ventas.ui.txtCodigoBarras.setText(codigo)
         ventas.agregar_producto()
+    # Inicio también consulta el stock en segundo plano. Medir solo el cobro.
+    assert QThreadPool.globalInstance().waitForDone(3000)
     visitas = []
     consulta = stock.productos_criticos
 

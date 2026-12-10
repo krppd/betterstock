@@ -56,8 +56,20 @@ def test_el_calendario_esta_cerrado_hasta_que_se_usa(reportes):
 
 
 def test_un_clic_en_el_campo_abre_el_calendario(reportes, aplicacion):
+    from PyQt6.QtCore import QTimer
+    from qfluentwidgets.components.date_time.calendar_view import CalendarView
+
+    abiertas = []
+
+    def cerrar():
+        for top in aplicacion.topLevelWidgets():
+            if isinstance(top, CalendarView) and top.isVisible():
+                abiertas.append(top)
+                top.close()
+
+    QTimer.singleShot(150, cerrar)
     _click(reportes.ui.dateDesde, aplicacion)
-    assert reportes.ui.dateDesde.calendarWidget().isVisible()
+    assert abiertas
 
 
 def test_el_campo_de_fecha_explica_como_se_usa(reportes):
@@ -87,3 +99,21 @@ def test_un_rango_valido_sigue_filtrando(reportes):
 
     assert not avisos
     assert reportes.ui.tableWidget.rowCount() == 1
+
+
+def test_calendario_se_abre_legible_y_aplica_la_fecha(reportes, aplicacion):
+    from PyQt6.QtCore import QTimer
+    from qfluentwidgets.components.date_time.calendar_view import CalendarView
+
+    campo = reportes.ui.dateDesde
+
+    def elegir() -> None:
+        for top in aplicacion.topLevelWidgets():
+            if isinstance(top, CalendarView) and top.isVisible():
+                assert top.width() >= 300
+                top.dateChanged.emit(QDate(2026, 1, 15))
+                return
+
+    QTimer.singleShot(150, elegir)
+    _click(campo, aplicacion)
+    assert campo.date() == QDate(2026, 1, 15)

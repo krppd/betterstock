@@ -53,15 +53,32 @@ class VentanaReportes(QWidget, VentanaBase):
         return super().eventFilter(origen, evento)
 
     def _abrir_calendario(self, campo) -> None:
-        calendario = campo.calendarWidget()
-        if calendario is None:
+        # El calendario nativo del QDateEdit se ve mal con la hoja de la app
+        # (días elidados a «...»); el CalendarView de Fluent es el que ya
+        # usa Caja (SelectorFechaCaja) y se dimensiona con su sizeHint.
+        try:
+            from qfluentwidgets.components.date_time.calendar_view import CalendarView
+        except Exception:
+            calendario = campo.calendarWidget()
+            if calendario is not None:
+                calendario.setSelectedDate(campo.date())
+                calendario.setMinimumSize(calendario.sizeHint())
+                calendario.resize(calendario.sizeHint())
+                origen = campo.mapToGlobal(QtCore.QPoint(0, campo.height()))
+                calendario.move(origen)
+                calendario.show()
             return
-        calendario.setWindowFlags(
-            QtCore.Qt.WindowType.Popup | QtCore.Qt.WindowType.FramelessWindowHint)
-        calendario.setSelectedDate(campo.date())
-        origen = campo.mapToGlobal(QtCore.QPoint(0, campo.height()))
-        calendario.move(origen)
-        calendario.show()
+        vista = CalendarView(self.window())
+        vista.setDate(campo.date())
+
+        def _al_elegir(fecha, _vista=vista, _campo=campo) -> None:
+            _campo.setDate(fecha)
+            _vista.close()
+
+        vista.dateChanged.connect(_al_elegir)
+        x = int(campo.width() / 2 - vista.sizeHint().width() / 2)
+        y = campo.height()
+        vista.exec(campo.mapToGlobal(QtCore.QPoint(x, y)))
 
     def al_mostrar(self) -> None:
         self.filtrar_reportes()

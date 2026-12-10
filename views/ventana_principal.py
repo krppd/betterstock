@@ -28,16 +28,21 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QVBoxLayout,
     QWidget,
 )
 from qfluentwidgets import (
     FluentIcon as FIF,
     FluentWindow,
+    FluentStyleSheet,
+    NavigationInterface,
     NavigationAvatarWidget,
     NavigationItemPosition,
     Theme,
     isDarkTheme,
 )
+
+from qfluentwidgets.window.stacked_widget import StackedWidget
 
 from config import ALERTAS_EN_AVISO_STOCK, RECURSOS_DIR
 from models.producto import Producto
@@ -52,7 +57,12 @@ from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
 from services import preferencias
 from services.turnos import ServicioTurnos
-from ui.estilo_ventana import aplicar_estilo_ventana
+from ui.estilo_ventana import (
+    aplicar_estilo_ventana,
+    aplicar_titulo_oscuro,
+    es_windows_10,
+    instalar_filtro_titulo_oscuro,
+)
 from ui.estilos import (
     ESCALA_NORMAL,
     TAMANO_SMALL,
@@ -121,7 +131,31 @@ class _UiCompat:
         self.btnUsuario.clicked.connect(ventana._al_hacer_click_usuario)
 
 
-class VentanaPrincipal(FluentWindow, VentanaBase):
+class _VentanaNativa(QWidget):
+    """Windows administra el marco y Qt distribuye el contenido interior."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.navigationInterface = NavigationInterface(self)
+        self.stackedWidget = StackedWidget(self)
+        FluentStyleSheet.FLUENT_WINDOW.apply(self.stackedWidget)
+
+        fila = QHBoxLayout(self)
+        fila.setContentsMargins(0, 0, 0, 0)
+        fila.setSpacing(0)
+        fila.addWidget(self.navigationInterface)
+        self.contenido = QVBoxLayout()
+        self.contenido.addWidget(self.stackedWidget, 1)
+        fila.addLayout(self.contenido, 1)
+
+    def switchTo(self, pagina: QWidget) -> None:
+        self.stackedWidget.setCurrentWidget(pagina, popOut=False)
+
+
+_MarcoPrincipal = _VentanaNativa if es_windows_10() else FluentWindow
+
+
+class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
     """Ventana principal rediseñada con PyQt-Fluent-Widgets (Fluent Design Windows 11)."""
 
     MAXIMO_ALERTAS_EN_MENSAJE = ALERTAS_EN_AVISO_STOCK
@@ -174,8 +208,12 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
 
         self.setWindowTitle("BetterStock")
         self.setWindowIcon(QIcon(str(RECURSOS_DIR / "logo_u.png")))
-        self.setCustomBackgroundColor(QColor("#f8f9fa"), QColor("#181818"))
+        if isinstance(self, FluentWindow):
+            self.setCustomBackgroundColor(QColor("#f8f9fa"), QColor("#181818"))
         self._aplicar_tema(preferencias.modo_oscuro())
+        if es_windows_10():
+            instalar_filtro_titulo_oscuro()
+            aplicar_titulo_oscuro(self, preferencias.modo_oscuro())
         self.setMinimumSize(round(980 * escala()), 650)
 
         self._preparar_reloj()
@@ -234,9 +272,11 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         self._reloj = QLabel(self)
         self._reloj.setFont(fuente(TAMANO_SMALL, tabular=True))
         conectar_tema(self._repintar_reloj)
-        layout = self.titleBar.layout()
-        pos = max(0, layout.count() - 1)
-        layout.insertWidget(pos, self._reloj)
+        if isinstance(self, _VentanaNativa):
+            self.contenido.insertWidget(0, self._reloj, 0, Qt.AlignmentFlag.AlignRight)
+        else:
+            layout = self.titleBar.layout()
+            layout.insertWidget(max(0, layout.count() - 1), self._reloj)
         self._aplicar_visibilidad_reloj()
         self._actualizar_reloj()
         temporizador = QtCore.QTimer(self)
@@ -328,7 +368,13 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         self._dashboard.setObjectName("inicio")
         self._dashboard.solicitar_ver_ventas.connect(self._mostrar_mas_funciones)
         self._dashboard.solicitar_ver_ranking.connect(self._mostrar_mas_funciones)
-        self.addSubInterface(self._dashboard, FIF.HOME, "Inicio")
+        if isinstance(self, _VentanaNativa):
+            self._paginas.addWidget(self._dashboard)
+            self.navigationInterface.addItem(
+                "inicio", FIF.HOME, "Inicio", onClick=self.mostrar_inicio, tooltip="Inicio")
+            self.navigationInterface.setCurrentItem("inicio")
+        else:
+            self.addSubInterface(self._dashboard, FIF.HOME, "Inicio")
         self._indices["inicio"] = 0
         self._paginas_instanciadas["inicio"] = self._dashboard
 
@@ -428,6 +474,8 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
         gestor = obtener_gestor()
         if gestor is not None:
             gestor.aplicar(oscuro)
+        if es_windows_10():
+            aplicar_titulo_oscuro(self, oscuro)
         self._actualizar_texto_tema()
 
     def _actualizar_texto_tema(self) -> None:
@@ -453,12 +501,13 @@ class VentanaPrincipal(FluentWindow, VentanaBase):
 
     def showEvent(self, evento: QEvent) -> None:
         super().showEvent(evento)
-        self._aplicar_estilo_ventana()
-        self._timer_refuerzo.start(120)
+        if isinstance(self, FluentWindow):
+            self._aplicar_estilo_ventana()
+            self._timer_refuerzo.start(120)
 
     def changeEvent(self, evento: QEvent) -> None:
         super().changeEvent(evento)
-        if evento.type() == QEvent.Type.WindowStateChange:
+        if isinstance(self, FluentWindow) and evento.type() == QEvent.Type.WindowStateChange:
             self._timer_refuerzo.start(80)
 
     def _reforzar_estilo_ventana(self) -> None:

@@ -3,12 +3,17 @@ from __future__ import annotations
 import ctypes
 import sys
 
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtCore import QEvent, QObject
+from PyQt6.QtWidgets import QApplication, QWidget
 
 DWMWA_NCRENDERING_POLICY = 2
 DWMNCRP_ENABLED = 2
 DWMWA_WINDOW_CORNER_PREFERENCE = 33
 DWMWCP_ROUND = 2
+# Título oscuro inmersivo: el atributo actual es el 20 (Win10 20H1+); el 19
+# es el que usaban las compilaciones previas.
+DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+DWMWA_USE_IMMERSIVE_DARK_MODE_OLD = 19
 S_OK = 0
 
 GWL_STYLE = -16
@@ -35,8 +40,76 @@ class _MARGINS(ctypes.Structure):
     )
 
 
+def es_windows_10() -> bool:
+    if sys.platform != "win32":
+        return False
+    version = sys.getwindowsversion()
+    return version.major == 10 and version.build < 22000
+
+
+def aplicar_titulo_oscuro(ventana: QWidget, oscuro: bool) -> bool:
+    """Pide a DWM el título oscuro/claro según el tema de la aplicación.
+
+    Sin esto, Windows 10 pinta la barra de título siempre clara y el marco
+    nativo contrasta con el contenido oscuro. No propaga excepciones y
+    devuelve ``False`` fuera de Windows o si falta la API.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        from ctypes import wintypes
+
+        manejador = wintypes.HWND(int(ventana.winId()))
+        if not manejador:
+            return False
+        fijar_atributo = getattr(ctypes.windll.dwmapi, "DwmSetWindowAttribute", None)
+        if fijar_atributo is None:
+            return False
+        fijar_atributo.argtypes = (
+            wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD
+        )
+        fijar_atributo.restype = ctypes.c_long
+        valor = wintypes.BOOL(oscuro)
+        for atributo in (DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD):
+            if fijar_atributo(
+                manejador,
+                atributo,
+                ctypes.cast(ctypes.byref(valor), ctypes.c_void_p),
+                ctypes.sizeof(valor),
+            ) == S_OK:
+                return True
+        return False
+    except Exception:
+        return False
+
+
+class _FiltroTituloOscuro(QObject):
+    """Aplica el título según el tema a cada ventana que se muestra."""
+
+    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - API de Qt
+        if (
+            evento.type() == QEvent.Type.Show
+            and isinstance(objeto, QWidget)
+            and objeto.isWindow()
+        ):
+            from qfluentwidgets import isDarkTheme
+
+            aplicar_titulo_oscuro(objeto, isDarkTheme())
+        return False
+
+
+def instalar_filtro_titulo_oscuro() -> None:
+    """Instala el filtro una sola vez en la aplicación."""
+    aplicacion = QApplication.instance()
+    if aplicacion is None or getattr(aplicacion, "_bt_filtro_titulo", None) is not None:
+        return
+    filtro = _FiltroTituloOscuro(aplicacion)
+    aplicacion.installEventFilter(filtro)
+    aplicacion._bt_filtro_titulo = filtro
+
+
 def aplicar_estilo_ventana(ventana: QWidget) -> bool:
-    """Fuerza el marco y la sombra nativos de DWM en Windows 10.
+    """Refuerza el marco de DWM en las ventanas sin bordes de Fluent.
 
     ``FluentWindow`` (vía qframelesswindow) quita los estilos de marco y en
     Windows 10 la sombra no se materializa hasta que se reenvía

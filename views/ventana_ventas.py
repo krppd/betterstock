@@ -10,7 +10,6 @@ from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
     QHBoxLayout,
-    QInputDialog,
     QScrollArea,
     QSizePolicy,
     QSpacerItem,
@@ -45,6 +44,7 @@ from ui.tema import medida
 from ui.widgets.etiqueta_rodante import EtiquetaRodante
 from ui.widgets.trabajo_impresion import TrabajoImpresion
 from utils.formato import formatear_cantidad, formatear_dinero
+from views.dialogo_cantidad import pedir_porcentaje
 from views.dialogo_comodin import DialogoComodin
 from views.dialogo_ticket import DialogoTicket
 from views.ventana_base import VentanaBase
@@ -371,8 +371,7 @@ class VentanaVentas(QWidget, VentanaBase):
         self.ui.lblTotal.mostrar(total)
 
     def _pedir_porcentaje(self, titulo: str, texto: str, valor: float = 0.0) -> float | None:
-        porcentaje, aceptado = QInputDialog.getDouble(
-            self, titulo, texto, value=valor, min=0.0, max=100.0, decimals=2)
+        porcentaje, aceptado = pedir_porcentaje(titulo, texto, valor, parent=self)
         return porcentaje if aceptado else None
 
     def _codigos_seleccionados(self) -> list[str]:

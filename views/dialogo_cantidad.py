@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PyQt6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, PrimaryPushButton, PushButton
+from qfluentwidgets import BodyLabel, DoubleSpinBox, PrimaryPushButton, PushButton
 
 from ui.fluent import color
 from ui.manual.campo_cantidad import CampoCantidad
@@ -92,6 +92,77 @@ class DialogoCantidad(QDialog, VentanaBase):
             self.campo.setFocus()
             return
         self.accept()
+
+
+class DialogoPorcentaje(QDialog, VentanaBase):
+    """Porcentaje entre 0 y 100 con botones de la casa (sin QInputDialog)."""
+
+    def __init__(self, titulo: str, pregunta: str, valor: float = 0.0,
+                 parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(titulo)
+        self.setObjectName("dlgPorcentaje")
+        self._aplicar_tema()
+        etiqueta = BodyLabel(pregunta, self)
+        etiqueta.setObjectName("lblPregunta")
+        etiqueta.setFont(self._fuente())
+
+        self.campo = DoubleSpinBox(self)
+        self.campo.setObjectName("campoPorcentaje")
+        self.campo.setRange(0.0, 100.0)
+        self.campo.setDecimals(2)
+        self.campo.setValue(valor)
+        self.campo.setFixedHeight(self._alto_campo())
+
+        fila = QHBoxLayout()
+        fila.setSpacing(10)
+        fila.addWidget(etiqueta)
+        fila.addWidget(self.campo, stretch=1)
+
+        botones = QHBoxLayout()
+        botones.setSpacing(8)
+        self.btnCancelar = PushButton("Cancelar", self)
+        self.btnAceptar = PrimaryPushButton("Aceptar", self)
+        self.btnCancelar.setAutoDefault(False)
+        self.btnAceptar.setDefault(True)
+        botones.addStretch(1)
+        botones.addWidget(self.btnCancelar)
+        botones.addWidget(self.btnAceptar)
+        self.btnCancelar.clicked.connect(self.reject)
+        self.btnAceptar.clicked.connect(self.accept)
+        self.campo.returnPressed.connect(self.accept)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
+        layout.addLayout(fila)
+        layout.addLayout(botones)
+        self.campo.setFocus()
+        self.campo.selectAll()
+
+    def _aplicar_tema(self) -> None:
+        self.setStyleSheet(
+            f"QDialog#{self.objectName()} {{ background-color: {color('fondo')}; }}"
+        )
+
+    def _fuente(self):
+        from ui.estilos import TAMANO_BODY, fuente
+
+        return fuente(TAMANO_BODY, tabular=True)
+
+    def _alto_campo(self) -> int:
+        return 33
+
+    def porcentaje(self) -> float:
+        return float(self.campo.value())
+
+
+def pedir_porcentaje(titulo: str, pregunta: str, valor: float = 0.0,
+                       parent: QWidget | None = None) -> tuple[float, bool]:
+    """Dialogo propio para porcentajes: QInputDialog se ve nativo y sin tema."""
+    dialogo = DialogoPorcentaje(titulo, pregunta, valor, parent=parent)
+    aceptado = dialogo.exec() == QDialog.DialogCode.Accepted
+    return dialogo.porcentaje(), aceptado
 
 
 def pedir_cantidad(titulo: str, pregunta: str, unidad: str = "",
