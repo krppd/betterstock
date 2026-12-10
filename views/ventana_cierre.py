@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -173,7 +174,21 @@ class VentanaCaja(QWidget, VentanaBase):
         self.recalcular()
 
     def _iniciar_interfaz(self) -> None:
-        layout = QVBoxLayout(self)
+        # El contenido va dentro de un ScrollArea: en ventanas angostas
+        # las filas (turnos, paneles) superan el ancho util y quedaban
+        # cortadas a la derecha (botones inalcanzables).
+        # QScrollArea de Qt (no el de Fluent, que fuerza la barra
+        # horizontal en AlwaysOff): aca el scroll horizontal es real.
+        scroll = QScrollArea(self)
+        scroll.setObjectName("scrollCaja")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.ui.scrollCaja = scroll
+
+        interior = QWidget(scroll)
+        interior.setObjectName("contenedorCaja")
+        interior.setMinimumSize(760, 620)
+        layout = QVBoxLayout(interior)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(14)
 
@@ -183,7 +198,16 @@ class VentanaCaja(QWidget, VentanaBase):
         layout.addLayout(self._armar_acciones())
         layout.addLayout(self._armar_paneles(), 1)
 
-        self.setMinimumSize(760, 620)
+        scroll.setWidget(interior)
+        # Despues de setWidget: Fluent ScrollArea resetea las policies.
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._scroll_transparente(scroll)
+
+        externa = QVBoxLayout(self)
+        externa.setContentsMargins(0, 0, 0, 0)
+        externa.addWidget(scroll)
+        self.setMinimumSize(560, 620)
 
     def _armar_cabecera(self) -> SimpleCardWidget:
         """Tarjeta superior con el día, los atajos y el estado de la caja."""
