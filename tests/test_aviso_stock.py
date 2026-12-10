@@ -8,7 +8,6 @@ from models.producto import Producto
 from ui.widgets.toast import HostAvisos
 from views.ventana_principal import TEXTO_ALERTA_STOCK, VentanaPrincipal
 
-ALTO_MAXIMO_AVISO = 260
 
 
 def _producto(codigo: str, nombre: str, actual: int, minimo: int) -> Producto:
@@ -65,6 +64,8 @@ def test_el_aviso_no_ocupa_la_pantalla(aplicacion_global: QApplication) -> None:
         intro=TEXTO_ALERTA_STOCK,
     )
     QTest.qWait(400)
-    assert host.avisos[0].height() <= ALTO_MAXIMO_AVISO
+    # La regla del producto es el 55% del alto del padre; un tope fijo
+    # en px depende de las metricas de la fuente (Geist en Win10).
+    assert host.avisos[0].height() <= round(padre.height() * 0.55)
     host.cerrar()
     padre.close()

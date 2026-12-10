@@ -47,6 +47,8 @@ from services.preferencias import (
     PAPEL_TICKET_A4,
     fotos_en_linea,
     guardar_fotos_en_linea,
+    guardar_notificaciones_nativas,
+    notificaciones_nativas,
     guardar_modo_oscuro,
     guardar_mostrar_reloj,
     guardar_papel_ticket,
@@ -310,6 +312,20 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         self.swReducirAnimaciones.setChecked(reducir_animaciones())
         fila_movimiento.addWidget(self.swReducirAnimaciones)
         disposicion.addLayout(fila_movimiento)
+
+        fila_notif = QHBoxLayout()
+        etiqueta_notif = BodyLabel(
+            "Notificaciones nativas de Windows (stock bajo y vencimientos)", grupo)
+        etiqueta_notif.setWordWrap(True)
+        fila_notif.addWidget(etiqueta_notif, 1)
+        self.swNotificacionesNativas = SwitchButton(grupo)
+        self.swNotificacionesNativas.setObjectName("swNotificacionesNativas")
+        self.swNotificacionesNativas.setAccessibleName(etiqueta_notif.text())
+        self.swNotificacionesNativas.setOnText("Sí")
+        self.swNotificacionesNativas.setOffText("No")
+        self.swNotificacionesNativas.setChecked(notificaciones_nativas())
+        fila_notif.addWidget(self.swNotificacionesNativas)
+        disposicion.addLayout(fila_notif)
 
         self._agregar_seccion(grupo)
 
@@ -792,6 +808,8 @@ class VentanaConfiguracion(QDialog, VentanaBase):
                 self.actualizar_movimiento_avisos(reducir)
         if hasattr(self, "swFotosEnLinea"):
             guardar_fotos_en_linea(self.swFotosEnLinea.isChecked())
+        if hasattr(self, "swNotificacionesNativas"):
+            guardar_notificaciones_nativas(self.swNotificacionesNativas.isChecked())
         if hasattr(self, "cmbPapelTicket"):
             guardar_papel_ticket(self.cmbPapelTicket.currentData())
         try:

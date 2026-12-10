@@ -27,7 +27,6 @@ from services.gestor_fiado import GestorFiado
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
 from services.turnos import ServicioTurnos
-from ui.estilo_ventana import es_windows_10
 from views.ventana_principal import VentanaPrincipal
 
 
@@ -134,20 +133,63 @@ def test_marcar_activa_ignora_rutas_invalidas_y_marca_las_validas(
 
 
 def test_marco_y_refuerzo_segun_el_sistema(principal) -> None:
+    # FluentWindow en Win10 y Win11: title bar propia (con el reloj),
+    # marco DWM reforzado por timer en ambas plataformas.
     from qfluentwidgets import FluentWindow
 
     principal.show()
     QApplication.processEvents()
-    if es_windows_10():
-        assert not principal.windowFlags() & Qt.WindowType.FramelessWindowHint
-        assert not principal._timer_refuerzo.isActive()
-    else:
-        assert isinstance(principal, FluentWindow)
-        assert principal._timer_refuerzo.isActive()
+    assert isinstance(principal, FluentWindow)
+    assert principal.windowFlags() & Qt.WindowType.FramelessWindowHint
+    assert principal._timer_refuerzo.isActive()
 
     principal.permitir_cierre()
     principal.close()
     assert not principal._timer_refuerzo.isActive()
+
+
+def test_menu_titulo_acciones_y_habilitacion(principal) -> None:
+    menu = principal._crear_menu_titulo()
+    textos = [a.text() for a in menu.actions() if not a.isSeparator()]
+    assert textos == [
+        "Restaurar", "Mover", "Tamaño", "Minimizar", "Maximizar", "Cerrar",
+    ]
+    por_texto = {a.text(): a for a in menu.actions() if not a.isSeparator()}
+    if principal.isMaximized():
+        assert por_texto["Restaurar"].isEnabled()
+        assert not por_texto["Mover"].isEnabled()
+    else:
+        assert not por_texto["Restaurar"].isEnabled()
+        assert por_texto["Mover"].isEnabled()
+        assert por_texto["Maximizar"].isEnabled()
+
+
+def test_click_en_bandeja_abre_alertas(principal, monkeypatch) -> None:
+    from PyQt6.QtWidgets import QSystemTrayIcon
+
+    icono = principal._asegurar_tray_icon()
+    abiertas = []
+    monkeypatch.setattr(principal, "abrir_alertas", lambda: abiertas.append(True))
+    icono.activated.emit(QSystemTrayIcon.ActivationReason.Trigger)
+    assert abiertas == [True]
+
+
+def test_sector_icono_y_panel_de_alertas(principal) -> None:
+    principal.show()
+    QApplication.processEvents()
+    principal._refrescar_sector_notificaciones(2)
+    assert principal._btn_sector.isVisible()
+    assert principal._btn_sector.text() == "2"
+
+    principal._mostrar_panel_alertas()
+    QApplication.processEvents()
+    panel = principal._panel_alertas
+    assert panel.isVisible()
+    assert principal._panel_titulo.text().startswith("Stock crítico")
+    panel.hide()
+
+    principal._refrescar_sector_notificaciones(0)
+    assert not principal._btn_sector.isVisible()
 
 
 def test_atajos_de_funciones_terminan_en_f7(principal) -> None:

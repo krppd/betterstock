@@ -201,16 +201,20 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         self._paginas_instanciadas: dict[str, QWidget] = {}
         self._indices: dict[str, int] = {}
         self._aviso_stock_id: int | None = None
+        self._tray_icon: QSystemTrayIcon | None = None
         self._estado_aviso_stock: tuple[list[Fila], int] | None = None
 
         self.setWindowTitle("BetterStock")
-        self.setWindowIcon(QIcon(str(RECURSOS_DIR / "logo_u.png")))
+        _icono = RECURSOS_DIR / "icono.ico"
+        self.setWindowIcon(
+            QIcon(str(_icono if _icono.exists() else RECURSOS_DIR / "logo_u.png"))
+        )
         if isinstance(self, FluentWindow):
             self.setCustomBackgroundColor(QColor("#f8f9fa"), QColor("#181818"))
         self._aplicar_tema(preferencias.modo_oscuro())
         if es_windows_10():
             instalar_filtro_titulo_oscuro()
-            aplicar_titulo_oscuro(self, preferencias.modo_oscuro())
+            aplicar_titulo_oscuro_y_repintar(self, preferencias.modo_oscuro())
         self.setMinimumSize(round(980 * escala()), 650)
 
         self._preparar_reloj()
@@ -289,11 +293,21 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         self._reloj = QLabel(self)
         self._reloj.setFont(fuente(TAMANO_SMALL, tabular=True))
         conectar_tema(self._repintar_reloj)
-        if isinstance(self, _VentanaNativa):
-            self.contenido.insertWidget(0, self._reloj, 0, Qt.AlignmentFlag.AlignRight)
-        else:
-            layout = self.titleBar.layout()
-            layout.insertWidget(max(0, layout.count() - 1), self._reloj)
+        layout = self.titleBar.layout()
+        layout.insertWidget(max(0, layout.count() - 1), self._reloj)
+        # Sector de notificaciones en la barra (dos variantes conmutables
+        # desde Ajustes): campana con contador o texto resumen.
+        self._btn_sector = _BotonFluent(self.titleBar)
+        self._btn_sector.setIcon(FIF.MESSAGE.icon())
+        self._btn_sector.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_sector.setToolTip("Ver alertas de stock")
+        self._btn_sector.clicked.connect(self._mostrar_panel_alertas)
+        _idx_reloj = layout.indexOf(self._reloj)
+        layout.insertWidget(_idx_reloj, self._btn_sector)
+        self._btn_sector.setVisible(False)
+        self.titleBar.installEventFilter(self)
+        for hijo in self.titleBar.findChildren(QWidget):
+            hijo.installEventFilter(self)
         self._aplicar_visibilidad_reloj()
         self._actualizar_reloj()
         temporizador = QtCore.QTimer(self)
@@ -303,6 +317,7 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
 
     def _repintar_reloj(self) -> None:
         self._reloj.setStyleSheet(f"color: {color('texto_secundario')}; padding-right: 8px;")
+        self._repintar_panel_alertas()
 
     def _aplicar_visibilidad_reloj(self) -> None:
         if hasattr(self, "_reloj"):
@@ -716,8 +731,146 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         if pagina is not None and pagina.objectName() in {"inicio", "productos"}:
             self._programar_alertas()
 
-    def verificar_alertas(self) -> None:
+    def _mensaje_stock_nativo(self, criticos: list[Producto]) -> str:
+        lineas = [
+            f"• {p.nombre}: stock {formatear_cantidad(p.stock_actual)}, "
+            f"mínimo {formatear_cantidad(p.stock_minimo)}"
+            for p in criticos[:3]
+        ]
+        if len(criticos) > 3:
+            lineas.append(f"+{len(criticos) - 3} más…")
+        return "\n".join(lineas)
+
+    def _refrescar_sector_notificaciones(self, criticos: int) -> None:
+        if not hasattr(self, "_btn_sector"):
+            return
+        self._btn_sector.setVisible(criticos > 0)
+        if criticos > 0:
+            self._btn_sector.setText(str(criticos))
+        if criticos == 0 and hasattr(self, "_panel_alertas"):
+            self._panel_alertas.hide()
+
+    def _repintar_panel_alertas(self) -> None:
+        panel = getattr(self, "_panel_alertas", None)
+        if panel is not None:
+            panel.setStyleSheet(
+                f"QFrame#panelAlertas {{ background-color: {color('fondo')}; "
+                f"border: 1px solid {color('borde')}; border-radius: 10px; }}"
+            )
+
+    def _mostrar_panel_alertas(self) -> None:
+        panel = getattr(self, "_panel_alertas", None)
+        if panel is not None and panel.isVisible():
+            panel.hide()
+            return
+        if panel is None:
+            # Hijo de la ventana (no Popup de Qt, que se autocierea en
+            # el exe): el cierre al hacer clic afuera va por eventFilter.
+            panel = QFrame(self)
+            panel.setObjectName("panelAlertas")
+            panel.setFixedWidth(360)
+            disp = QVBoxLayout(panel)
+            disp.setContentsMargins(14, 12, 14, 12)
+            disp.setSpacing(8)
+            self._panel_titulo = QLabel(panel)
+            self._panel_titulo.setFont(fuente(TAMANO_SMALL, negrita=True))
+            disp.addWidget(self._panel_titulo)
+            self._panel_filas = QWidget(panel)
+            self._panel_filas_layout = QVBoxLayout(self._panel_filas)
+            self._panel_filas_layout.setContentsMargins(0, 0, 0, 0)
+            self._panel_filas_layout.setSpacing(4)
+            disp.addWidget(self._panel_filas)
+            ver_todas = _BotonFluent("Ver todas las alertas", panel)
+            ver_todas.clicked.connect(self._al_ver_todas_alertas)
+            disp.addWidget(ver_todas)
+            self._panel_alertas = panel
+            QApplication.instance().installEventFilter(self)
+            self._repintar_panel_alertas()
+        self._poblar_panel_alertas()
+        panel.adjustSize()
+        rect_sector = self._btn_sector.rect()
+        origen_global = self._btn_sector.mapToGlobal(
+            QtCore.QPoint(
+                rect_sector.right() - panel.width(), rect_sector.bottom() + 6))
+        panel.move(self.mapFromGlobal(origen_global))
+        panel.show()
+        panel.raise_()
+        panel.activateWindow()
+
+    def _poblar_panel_alertas(self) -> None:
         criticos = self._gestor_stock.productos_criticos()
+        lay = self._panel_filas_layout
+        while lay.count():
+            item = lay.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._panel_titulo.setText(f"Stock crítico ({len(criticos)})")
+        if not criticos:
+            lay.addWidget(
+                QLabel("Sin productos en stock crítico", self._panel_filas))
+            return
+        for p in criticos[:8]:
+            etiqueta = QLabel(
+                f"• {p.nombre} — stock {formatear_cantidad(p.stock_actual)}"
+                f" · mínimo {formatear_cantidad(p.stock_minimo)}",
+                self._panel_filas,
+            )
+            etiqueta.setWordWrap(True)
+            lay.addWidget(etiqueta)
+        if len(criticos) > 8:
+            lay.addWidget(QLabel(f"+{len(criticos) - 8} más…", self._panel_filas))
+
+    def _al_ver_todas_alertas(self) -> None:
+        if hasattr(self, "_panel_alertas"):
+            self._panel_alertas.hide()
+        self.abrir_alertas()
+
+    def _asegurar_tray_icon(self) -> QSystemTrayIcon:
+        if self._tray_icon is None:
+            icono = QSystemTrayIcon(self)
+            icono.setIcon(self.windowIcon())
+            icono.setToolTip("BetterStock")
+            icono.activated.connect(
+                lambda razon: self.abrir_alertas()
+                if razon
+                in (
+                    QSystemTrayIcon.ActivationReason.Trigger,
+                    QSystemTrayIcon.ActivationReason.DoubleClick,
+                )
+                else None
+            )
+            self._tray_icon = icono
+        self._tray_icon.setVisible(True)
+        return self._tray_icon
+
+    def _mostrar_notificacion_nativa(self, titulo: str, mensaje: str) -> None:
+        if not preferencias.notificaciones_nativas():
+            if self._tray_icon is not None:
+                self._tray_icon.setVisible(False)
+            return
+        try:
+            mostrar_toast(titulo, mensaje)
+            return
+        except Exception:
+            import traceback
+
+            _log_diag("notificaciones.log", traceback.format_exc())
+        icono = self._asegurar_tray_icon()
+        # Recien visible, el icono puede no estar registrado todavia:
+        # un turno de loop despues el showMessage ya llega a la bandeja.
+        QtCore.QTimer.singleShot(
+            80,
+            lambda t=titulo, m=mensaje: icono.showMessage(
+                t, m, QSystemTrayIcon.MessageIcon.Warning, 8000
+            ),
+        )
+
+    def verificar_alertas(self) -> None:
+        if not preferencias.notificaciones_nativas() and self._tray_icon is not None:
+            self._tray_icon.setVisible(False)
+        criticos = self._gestor_stock.productos_criticos()
+        self._refrescar_sector_notificaciones(len(criticos))
         if not criticos:
             if self._aviso_stock_id is not None:
                 self._host_avisos().descartar(self._aviso_stock_id)
@@ -738,6 +891,8 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
             duracion=0,
             contenido=contenido,
         )
+        self._mostrar_notificacion_nativa(
+            "Alerta de stock", self._mensaje_stock_nativo(criticos))
 
     @staticmethod
     def armar_filas_stock(criticos: list[Producto], maximo: int, *, incluir_resumen: bool = True) -> list[Fila]:
@@ -781,6 +936,7 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         if dialogo.exec():
             self._aplicar_visibilidad_reloj()
             self._actualizar_nombre_comercio()
+            self.verificar_alertas()
 
     def _actualizar_nombre_comercio(self) -> None:
         if not self._gestor_comercio or not hasattr(self, "_card_tienda"):
