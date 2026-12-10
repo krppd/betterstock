@@ -67,12 +67,12 @@ class Aplicacion:
                 pass
         self._qt = QApplication(argumentos)
         self._accion_pendiente: str | None = _accion_desde_argumentos(argumentos)
-        self._salir_por_instancia = False
         self._servidor_local: QLocalServer | None = None
         if self._detectar_instancia_previa():
-            self._salir_por_instancia = True
-        else:
-            self._iniciar_servidor_local()
+            # Segunda instancia: ya activo a la primera por socket; salir
+            # antes de inicializar repos y servicios.
+            raise SystemExit(0)
+        self._iniciar_servidor_local()
         _icono = RECURSOS_DIR / "icono.ico"
         self._qt.setWindowIcon(
             QIcon(str(_icono if _icono.exists() else RECURSOS_DIR / "logo_u.png"))
@@ -138,10 +138,12 @@ class Aplicacion:
         socket = QLocalSocket(self._qt)
         socket.connectToServer(_SERVIDOR_LOCAL)
         if not socket.waitForConnected(300):
+            socket.deleteLater()
             return False
         socket.write((self._accion_pendiente or "activar").encode())
         socket.waitForBytesWritten(500)
         socket.disconnectFromServer()
+        socket.deleteLater()
         return True
 
     def _iniciar_servidor_local(self) -> None:
@@ -186,8 +188,6 @@ class Aplicacion:
         return configuracion.exec() == QDialog.DialogCode.Accepted
 
     def ejecutar(self) -> int:
-        if getattr(self, "_salir_por_instancia", False):
-            return 0
         if not self._configurar_comercio():
             return 0
 
