@@ -3,7 +3,7 @@ from __future__ import annotations
 import ctypes
 import sys
 
-from PyQt6.QtCore import QEvent, QObject
+from PyQt6.QtCore import QEvent, QObject, QTimer
 from PyQt6.QtWidgets import QApplication, QWidget
 
 DWMWA_NCRENDERING_POLICY = 2
@@ -83,18 +83,119 @@ def aplicar_titulo_oscuro(ventana: QWidget, oscuro: bool) -> bool:
         return False
 
 
+def _repintar_marco(ventana: QWidget) -> bool:
+    """Recalcula el marco para que DWM repinte el titulo.
+
+    Fijar el atributo inmersivo solo no alcanza: DWM guarda el valor
+    pero no repinta la barra hasta el proximo recalculo del marco
+    (probado en Win10 19044: readback en 1 con la barra todavia clara).
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        from ctypes import wintypes
+
+        manejador = wintypes.HWND(int(ventana.winId()))
+        mover = getattr(ctypes.windll.user32, "SetWindowPos", None)
+        if not manejador or mover is None:
+            return False
+        mover.argtypes = (
+            wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+            ctypes.c_int, ctypes.c_int, wintypes.UINT,
+        )
+        mover.restype = wintypes.BOOL
+        return bool(mover(manejador, None, 0, 0, 0, 0, SWP_FLAGS))
+    except Exception:
+        return False
+
+
+def aplicar_titulo_oscuro_y_repintar(ventana: QWidget, oscuro: bool) -> bool:
+    aplicado = aplicar_titulo_oscuro(ventana, oscuro)
+    if aplicado:
+        _repintar_marco(ventana)
+    return aplicado
+
+
+def acento_sistema_win10() -> str | None:
+    """Color de acento elegido en Personalizacion (DWM), o None.
+
+    En Win10 el acento lo manda el sistema: este valor alimenta el
+    themeColor de Fluent (switches, sliders, focos). Devuelve None
+    fuera de Win10 o si el color no sirve para contraste (casi
+    negro/blanco), para caer al acento de marca.
+    """
+    if not es_windows_10():
+        return None
+    try:
+        from ctypes import wintypes
+
+        color = wintypes.DWORD(0)
+        opaco = wintypes.BOOL(False)
+        fijar = ctypes.windll.dwmapi.DwmGetColorizationColor
+        fijar.argtypes = (ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.BOOL))
+        fijar.restype = ctypes.c_long
+        if fijar(ctypes.byref(color), ctypes.byref(opaco)) != S_OK:
+            return None
+        valor = color.value
+        r, g, b = (valor >> 16) & 0xFF, (valor >> 8) & 0xFF, valor & 0xFF
+        luminancia = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+        if luminancia < 0.08 or luminancia > 0.85:
+            return None
+        return f"#{r:02X}{g:02X}{b:02X}"
+    except Exception:
+        return None
+
+
+def asegurar_menu_sistema(ventana: QWidget) -> bool:
+    """Agrega WS_SYSMENU a una ventana frameless para que exista menu.
+
+    Sin ese estilo, GetSystemMenu devuelve NULL en ventanas WS_POPUP
+    (qframelesswindow) y no hay menu de sistema que mostrar, aunque la
+    ventana sea perfectamente capaz de tenerlo.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        manejador = wintypes.HWND(int(ventana.winId()))
+        if not manejador:
+            return False
+        obtener = user32.GetWindowLongPtrW
+        poner = user32.SetWindowLongPtrW
+        obtener.restype = ctypes.c_ssize_t
+        obtener.argtypes = (wintypes.HWND, ctypes.c_int)
+        poner.restype = ctypes.c_ssize_t
+        poner.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
+        estilo = obtener(manejador, GWL_STYLE)
+        if estilo & 0x00080000:  # WS_SYSMENU ya presente
+            return True
+        poner(manejador, GWL_STYLE, estilo | 0x00080000)
+        # Sin FRAMECHANGED aca: qframelesswindow reescribe el estilo al
+        # recalcular el marco y borraria el bit recien puesto.
+        return True
+    except Exception:
+        return False
+
+
 class _FiltroTituloOscuro(QObject):
     """Aplica el título según el tema a cada ventana que se muestra."""
 
     def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - API de Qt
         if (
-            evento.type() == QEvent.Type.Show
+            evento.type() in (QEvent.Type.Show, QEvent.Type.WindowActivate)
             and isinstance(objeto, QWidget)
             and objeto.isWindow()
         ):
             from qfluentwidgets import isDarkTheme
 
-            aplicar_titulo_oscuro(objeto, isDarkTheme())
+            # DWM descarta el atributo fijado antes de mapear la ventana:
+            # en el Show todavia no es visible y el readback vuelve a 0.
+            # Diferido al proximo turno del loop, ya visible, queda.
+            QTimer.singleShot(
+                0, lambda w=objeto: aplicar_titulo_oscuro_y_repintar(w, isDarkTheme())
+            )
         return False
 
 
