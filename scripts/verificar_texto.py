@@ -289,6 +289,9 @@ def _ajustar_tamano(ventana: QWidget, minimo: bool) -> None:
 
 
 def main() -> int:
+    # La consola de Windows imprime en cp1252: sin esto, cualquier texto
+    # fuera de ese mapa (p. ej. el "✕" de cerrar) rompe el informe.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = _argumentos()
     if args.dpi_125:
         os.environ["QT_SCALE_FACTOR"] = "1.25"
