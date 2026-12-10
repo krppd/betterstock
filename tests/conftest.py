@@ -37,7 +37,34 @@ def _aplicacion_viva(aplicacion_global, monkeypatch, tmp_path_factory):
     from models import usuario as usuario_modelo
 
     monkeypatch.setattr(usuario_modelo, "COSTOS_BCRYPT", 4)
-    return aplicacion_global
+    yield aplicacion_global
+    # Limpieza entre tests: sin esto, workers o widgets muertos de un test
+    # quedan registrados en el pool y en el styleSheetManager de Fluent, y
+    # el próximo cambio de tema (conftest o GestorTema) segfaultea al
+    # repintarlos. En serial el orden de archivos lo disimulaba; en paralelo
+    # (xdist) los workers agrupan otros archivos y el estado sucio aparece.
+    from PyQt6 import sip
+    from PyQt6.QtCore import QThreadPool
+
+    QThreadPool.globalInstance().waitForDone(3000)
+    for w in list(aplicacion_global.topLevelWidgets()):
+        try:
+            if not sip.isdeleted(w):
+                sip.delete(w)
+        except Exception:
+            pass
+    try:
+        from qfluentwidgets.common.style_sheet import styleSheetManager
+
+        for widget in list(styleSheetManager.widgets.keys()):
+            try:
+                if sip.isdeleted(widget):
+                    styleSheetManager.deregister(widget)
+            except Exception:
+                styleSheetManager.deregister(widget)
+    except Exception:
+        pass
+    aplicacion_global.processEvents()
 
 
 @pytest.fixture(autouse=True)

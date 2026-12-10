@@ -10,6 +10,7 @@ import os
 import time
 import weakref
 
+from PyQt6 import sip
 from PyQt6.QtWidgets import QApplication, QWidget
 from qfluentwidgets import Theme, setTheme
 from qfluentwidgets.common import style_sheet as _ss
@@ -244,6 +245,9 @@ def _vigilar_estilo_propio(widget: QWidget) -> bool:
 def _refrescar_botones(tema: Theme) -> None:
     """Re-renderiza el QSS Fluent de cada botón; globalizarlo con botones vivos crashea."""
     for widget in list(_botones):
+        if sip.isdeleted(widget):
+            _botones.discard(widget)
+            continue
         try:
             widget.setStyleSheet(getStyleSheet(FluentStyleSheet.BUTTON, tema))
         except RuntimeError:
@@ -255,6 +259,9 @@ def _refrescar_estilos_propios() -> None:
     if not _vigilantes_disponibles():
         return
     for widget in list(_vigilados):
+        if sip.isdeleted(widget):
+            _vigilados.discard(widget)
+            continue
         try:
             if (widget.property(_ss.CustomStyleSheet.LIGHT_QSS_KEY)
                     or widget.property(_ss.CustomStyleSheet.DARK_QSS_KEY)):
