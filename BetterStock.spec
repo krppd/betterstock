@@ -122,6 +122,7 @@ exe = EXE(
     entitlements_file=None,
     icon=str(root / "Recursos" / "icono.ico") if (root / "Recursos" / "icono.ico").exists() else None,
     version=VERSIONINFO,
+    manifest=str(root / "BetterStock.manifest"),
 )
 coll = COLLECT(
     exe,
