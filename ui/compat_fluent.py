@@ -4,6 +4,8 @@ from inspect import signature
 
 from PyQt6.QtCore import QEasingCurve
 
+from ui.estilo_ventana import es_windows_10
+
 _aplicado = False
 
 
@@ -30,7 +32,8 @@ def _arreglar_scroll_del_calendario() -> None:
         try:
             barra = self.vScrollBar
             desconectar = barra.ani.finished.disconnect
-            barra.setScrollAnimation(300, QEasingCurve.Type.OutQuad)
+            if not es_windows_10():
+                barra.setScrollAnimation(300, QEasingCurve.Type.OutQuad)
         except (AttributeError, TypeError, RuntimeError):
             # Si cambió la barra o su animación, no tocar señales desconocidas.
             return

@@ -8,6 +8,7 @@ from PyQt6.QtCharts import QChartView
 from PyQt6.QtWidgets import QAbstractItemView, QApplication, QComboBox, QPlainTextEdit, QTableWidget
 
 from ui.estilos import PULGAR_SCROLL, PULGAR_SCROLL_HOVER, PULGAR_SCROLL_PRESIONADO, TEMA_APP
+from ui import scroll_suave
 from ui.scroll_suave import FiltroScrollSuave
 
 
@@ -153,7 +154,9 @@ def test_rueda_de_tabla_se_consume(aplicacion: QApplication, filtro: Espia) -> N
     assert rueda(tabla.viewport(), dy=-120, espiar=filtro) is True
 
 
-def test_rueda_anima_hasta_el_destino(aplicacion: QApplication, filtro: FiltroScrollSuave) -> None:
+def test_rueda_anima_hasta_el_destino(aplicacion: QApplication, monkeypatch, filtro: FiltroScrollSuave) -> None:
+    monkeypatch.setattr(scroll_suave, "_es_windows_10", lambda: False)
+    monkeypatch.setattr(scroll_suave, "_windows_reduce_animaciones", lambda consulta=None: False)
     tabla = tabla_pixel(300, 4)
     tabla.show()
     aplicacion.processEvents()
@@ -165,7 +168,9 @@ def test_rueda_anima_hasta_el_destino(aplicacion: QApplication, filtro: FiltroSc
     assert barra.value() == 160
 
 
-def test_rueda_acumula_varias_veces(aplicacion: QApplication, filtro: FiltroScrollSuave) -> None:
+def test_rueda_acumula_varias_veces(aplicacion: QApplication, monkeypatch, filtro: FiltroScrollSuave) -> None:
+    monkeypatch.setattr(scroll_suave, "_es_windows_10", lambda: False)
+    monkeypatch.setattr(scroll_suave, "_windows_reduce_animaciones", lambda consulta=None: False)
     tabla = tabla_pixel(300, 4)
     tabla.show()
     aplicacion.processEvents()
@@ -177,7 +182,9 @@ def test_rueda_acumula_varias_veces(aplicacion: QApplication, filtro: FiltroScro
     assert barra.value() == 0
 
 
-def test_rueda_se_interrumpe_con_otra(aplicacion: QApplication, filtro: FiltroScrollSuave) -> None:
+def test_rueda_se_interrumpe_con_otra(aplicacion: QApplication, monkeypatch, filtro: FiltroScrollSuave) -> None:
+    monkeypatch.setattr(scroll_suave, "_es_windows_10", lambda: False)
+    monkeypatch.setattr(scroll_suave, "_windows_reduce_animaciones", lambda consulta=None: False)
     tabla = tabla_pixel(300, 4)
     tabla.show()
     aplicacion.processEvents()

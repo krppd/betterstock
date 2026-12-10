@@ -7,6 +7,7 @@ from PyQt6.QtGui import QWheelEvent
 from PyQt6.QtWidgets import QAbstractScrollArea, QAbstractItemView, QApplication, QScrollBar
 
 from services.preferencias import CLAVE_REDUCIR_ANIMACIONES, reducir_animaciones
+from ui.estilo_ventana import es_windows_10 as _es_windows_10
 
 DURACION_MS = 150
 PASO_RUEDA_PX = 40
@@ -105,7 +106,12 @@ class FiltroScrollSuave(QObject):
             barra.setValue(barra.value() - pixeles)
             return True
         local = QApplication.instance().property(CLAVE_REDUCIR_ANIMACIONES)
-        if (self._reducir_al_inicio if local is None else local) or _windows_reduce_animaciones():
+        if (
+            (self._reducir_al_inicio if local is None else local)
+            or _windows_reduce_animaciones()
+            or _es_windows_10()
+            or barra.isSliderDown()
+        ):
             self._detener(barra)
             barra.setValue(barra.value() - pixeles)
             return True
