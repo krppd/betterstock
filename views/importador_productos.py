@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
+    QMessageBox,
     QStackedWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -21,7 +22,6 @@ from qfluentwidgets import (
     ComboBox,
     FluentIcon as FIF,
     LineEdit,
-    MessageBox,
     PrimaryPushButton,
     PushButton,
     RadioButton,
@@ -629,21 +629,23 @@ class ImportadorProductos(QDialog):
             self.tblErrores.setItem(indice, 1, QTableWidgetItem(motivo))
         self.btnDeshacer.setEnabled(resultado.creados + resultado.actualizados > 0)
 
-    def _caja_mensaje(self, titulo: str, mensaje: str) -> MessageBox:
-        """Crea una caja de mensaje Fluent, centrada sobre el asistente."""
-        caja = MessageBox(titulo, mensaje, self)
-        centro = self.mapToGlobal(self.rect().center())
-        caja.move(centro.x() - caja.width() // 2, centro.y() - caja.height() // 2)
-        return caja
-
     def _avisar(self, titulo: str, mensaje: str) -> None:
-        caja = self._caja_mensaje(titulo, mensaje)
-        caja.yesButton.setText("Entendido")
-        caja.hideCancelButton()
+        # QMessageBox nativo: marco de Windows (titulo oscuro via el
+        # filtro de la app) en vez del MessageBox frameless de Fluent.
+        caja = QMessageBox(self)
+        caja.setWindowTitle(titulo)
+        caja.setText(mensaje)
+        caja.addButton("Entendido", QMessageBox.ButtonRole.AcceptRole)
         caja.exec()
+        caja.deleteLater()
 
     def _confirmar(self, titulo: str, pregunta: str) -> bool:
-        caja = self._caja_mensaje(titulo, pregunta)
-        caja.yesButton.setText("Sí")
-        caja.cancelButton.setText("No")
-        return bool(caja.exec())
+        caja = QMessageBox(self)
+        caja.setWindowTitle(titulo)
+        caja.setText(pregunta)
+        si = caja.addButton("Sí", QMessageBox.ButtonRole.AcceptRole)
+        caja.addButton("No", QMessageBox.ButtonRole.RejectRole)
+        caja.exec()
+        resultado = caja.clickedButton() is si
+        caja.deleteLater()
+        return resultado

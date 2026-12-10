@@ -11,7 +11,6 @@ from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QHeaderView,
-    QInputDialog,
     QVBoxLayout,
     QWidget,
 )
@@ -585,6 +584,30 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         )
         self.btnRevocarCodigo.setEnabled(bool(codigos))
 
+    def _pedir_etiqueta_supervisor(self) -> str | None:
+        # QDialog con marco nativo y controles Fluent tematizados, en vez
+        # de QInputDialog, cuya hoja no sigue el tema oscuro de la app.
+        dialogo = QDialog(self)
+        dialogo.setWindowTitle("Generar código")
+        disposicion = QVBoxLayout(dialogo)
+        disposicion.addWidget(BodyLabel("Nombre del supervisor (opcional):", dialogo))
+        campo = LineEdit(dialogo)
+        disposicion.addWidget(campo)
+        botones = QHBoxLayout()
+        cancelar = PushButton("Cancelar", dialogo)
+        cancelar.clicked.connect(dialogo.reject)
+        aceptar = PrimaryPushButton("Generar", dialogo)
+        aceptar.clicked.connect(dialogo.accept)
+        campo.returnPressed.connect(dialogo.accept)
+        botones.addStretch(1)
+        botones.addWidget(cancelar)
+        botones.addWidget(aceptar)
+        disposicion.addLayout(botones)
+        aceptado = dialogo.exec() == QDialog.DialogCode.Accepted
+        texto = campo.text() if aceptado else None
+        dialogo.deleteLater()
+        return texto
+
     def generar_codigo(self) -> None:
         if self._permiso and self._permiso != Usuario.PERMISO_ADMIN:
             self.mostrar_advertencia(
@@ -596,9 +619,8 @@ class VentanaConfiguracion(QDialog, VentanaBase):
             self.mostrar_advertencia(
                 "Códigos de anulación", MENSAJE_SIN_SERVICIO)
             return
-        etiqueta, aceptado = QInputDialog.getText(
-            self, "Generar código", "Nombre del supervisor (opcional):")
-        if not aceptado:
+        etiqueta = self._pedir_etiqueta_supervisor()
+        if etiqueta is None:
             return
         modelo, codigo = self._anulaciones.generar_codigo(etiqueta)
         self._codigo_generado = codigo
