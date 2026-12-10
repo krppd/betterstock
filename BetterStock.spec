@@ -12,7 +12,9 @@
 # executable reports its own version.
 
 import os
+import re
 import sys
+import tempfile
 from pathlib import Path
 
 root = Path(SPECPATH).resolve()
@@ -39,6 +41,21 @@ def _version() -> str:
 
 VERSION = _version()
 VERSION_TUPLE = tuple(int(x) for x in VERSION.split("."))
+
+
+def _manifest_para_version() -> str:
+    # El manifiesto declara su propia version en assemblyIdentity: se
+    # genera con la VERSION del build para que no se desincronice.
+    texto = (root / "BetterStock.manifest").read_text(encoding="utf-8")
+    texto = re.sub(
+        r'(assemblyIdentity[^>]*version=")[^"]+(")', rf"\g<1>{VERSION}\g<2>", texto, count=1
+    )
+    destino = Path(tempfile.mkdtemp()) / "BetterStock.manifest"
+    destino.write_text(texto, encoding="utf-8")
+    return str(destino)
+
+
+_MANIFEST = _manifest_para_version()
 
 VERSIONINFO = versioninfo.VSVersionInfo(
     ffi=versioninfo.FixedFileInfo(
@@ -122,7 +139,7 @@ exe = EXE(
     entitlements_file=None,
     icon=str(root / "Recursos" / "icono.ico") if (root / "Recursos" / "icono.ico").exists() else None,
     version=VERSIONINFO,
-    manifest=str(root / "BetterStock.manifest"),
+    manifest=_MANIFEST,
 )
 coll = COLLECT(
     exe,
