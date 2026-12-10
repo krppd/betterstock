@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from typing import Callable
 
 from PyQt6 import QtCore
@@ -11,6 +12,7 @@ from PyQt6.QtCore import (
     pyqtSignal,
 )
 from PyQt6.QtGui import (
+    QAction,
     QBrush,
     QCloseEvent,
     QColor,
@@ -25,26 +27,28 @@ from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import (
     QApplication,
     QHBoxLayout,
+    QFrame,
     QLabel,
+    QMenu,
     QMessageBox,
-    QPushButton,
     QVBoxLayout,
+    QPushButton,
+    QSystemTrayIcon,
     QWidget,
 )
 from qfluentwidgets import (
     FluentIcon as FIF,
     FluentWindow,
-    FluentStyleSheet,
-    NavigationInterface,
     NavigationAvatarWidget,
+    PushButton as _BotonFluent,
+    RoundMenu,
     NavigationItemPosition,
     Theme,
     isDarkTheme,
 )
 
-from qfluentwidgets.window.stacked_widget import StackedWidget
 
-from config import ALERTAS_EN_AVISO_STOCK, RECURSOS_DIR
+from config import ALERTAS_EN_AVISO_STOCK, OUTPUT_DIR, RECURSOS_DIR
 from models.producto import Producto
 from models.usuario import Usuario
 from services.autenticacion import Autenticacion
@@ -55,11 +59,13 @@ from services.gestor_comercio import GestorComercio
 from services.gestor_fiado import GestorFiado
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
+from services.notificacion_windows import mostrar_toast
 from services import preferencias
 from services.turnos import ServicioTurnos
 from ui.estilo_ventana import (
     aplicar_estilo_ventana,
-    aplicar_titulo_oscuro,
+    aplicar_titulo_oscuro_y_repintar,
+    asegurar_menu_sistema,
     es_windows_10,
     instalar_filtro_titulo_oscuro,
 )
@@ -131,28 +137,19 @@ class _UiCompat:
         self.btnUsuario.clicked.connect(ventana._al_hacer_click_usuario)
 
 
-class _VentanaNativa(QWidget):
-    """Windows administra el marco y Qt distribuye el contenido interior."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.navigationInterface = NavigationInterface(self)
-        self.stackedWidget = StackedWidget(self)
-        FluentStyleSheet.FLUENT_WINDOW.apply(self.stackedWidget)
-
-        fila = QHBoxLayout(self)
-        fila.setContentsMargins(0, 0, 0, 0)
-        fila.setSpacing(0)
-        fila.addWidget(self.navigationInterface)
-        self.contenido = QVBoxLayout()
-        self.contenido.addWidget(self.stackedWidget, 1)
-        fila.addLayout(self.contenido, 1)
-
-    def switchTo(self, pagina: QWidget) -> None:
-        self.stackedWidget.setCurrentWidget(pagina, popOut=False)
+# FluentWindow tambien en Win10: barra de titulo propia integrada al tema
+# (el reloj vive dentro de la title bar); la sombra DWM de Win10 se
+# refuerza con aplicar_estilo_ventana. Los dialogos conservan marco nativo.
+_MarcoPrincipal = FluentWindow
 
 
-_MarcoPrincipal = _VentanaNativa if es_windows_10() else FluentWindow
+def _log_diag(nombre: str, texto: str) -> None:
+    try:
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        with (OUTPUT_DIR / nombre).open("a", encoding="utf-8") as archivo:
+            archivo.write(texto + "\n")
+    except Exception:
+        pass
 
 
 class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
@@ -253,6 +250,26 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         panel.menuButton.installEventFilter(self)
 
     def eventFilter(self, objeto, evento):
+        panel = getattr(self, "_panel_alertas", None)
+        if panel is not None and panel.isVisible():
+            if evento.type() == QEvent.Type.KeyPress and evento.key() == Qt.Key.Key_Escape:
+                panel.hide()
+                return True
+            if evento.type() == QEvent.Type.MouseButtonPress:
+                pos_global = evento.globalPosition().toPoint()
+                en_panel = panel.geometry().contains(
+                    panel.mapFromGlobal(pos_global))
+                en_sector = self._btn_sector.geometry().contains(
+                    self._btn_sector.mapFromGlobal(pos_global))
+                if not en_panel and not en_sector:
+                    panel.hide()
+        if (
+            evento.type() == QEvent.Type.MouseButtonRelease
+            and evento.button() == Qt.MouseButton.RightButton
+            and (objeto is self.titleBar or self.titleBar.isAncestorOf(objeto))
+        ):
+            self._mostrar_menu_titulo(evento.globalPosition().toPoint())
+            return True
         if objeto is getattr(self, "_btn_menu", None):
             tipo = evento.type()
             if tipo == QEvent.Type.MouseButtonPress:
@@ -368,13 +385,7 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         self._dashboard.setObjectName("inicio")
         self._dashboard.solicitar_ver_ventas.connect(self._mostrar_mas_funciones)
         self._dashboard.solicitar_ver_ranking.connect(self._mostrar_mas_funciones)
-        if isinstance(self, _VentanaNativa):
-            self._paginas.addWidget(self._dashboard)
-            self.navigationInterface.addItem(
-                "inicio", FIF.HOME, "Inicio", onClick=self.mostrar_inicio, tooltip="Inicio")
-            self.navigationInterface.setCurrentItem("inicio")
-        else:
-            self.addSubInterface(self._dashboard, FIF.HOME, "Inicio")
+        self.addSubInterface(self._dashboard, FIF.HOME, "Inicio")
         self._indices["inicio"] = 0
         self._paginas_instanciadas["inicio"] = self._dashboard
 
@@ -466,16 +477,155 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
             panel.expand(useAni=animar)
         else:
             panel.collapse()
-            if not animar:
+            if not animar and panel.expandAni.property("expand") is False:
+                # collapse() siempre anima la geometria a 48px y recien al
+                # terminar pasa a COMPACT; frenar a mitad dejaba el panel
+                # ancho con items compactos (columna muerta). Se salta al
+                # valor final de la propia animacion antes de cerrar.
                 panel.expandAni.stop()
+                panel.setGeometry(panel.expandAni.endValue())
                 panel._onExpandAniFinished()
+
+    def _crear_menu_titulo(self) -> QMenu:
+        # RoundMenu (Fluent), no QMenu pelado: el QMenu comun queda blanco
+        # con texto claro de la paleta oscura (ilegible). Ojo: su
+        # addAction espera QAction ya creada, no texto.
+        menu = RoundMenu(parent=self)
+        maximizada = self.isMaximized()
+
+        def _accion(texto: str, clave: str, habilitada: bool = True) -> QAction:
+            accion = QAction(texto, menu)
+            accion.setData(clave)
+            accion.setEnabled(habilitada)
+            menu.addAction(accion)
+            return accion
+
+        _accion("Restaurar", "restaurar", maximizada)
+        _accion("Mover", "mover", not maximizada)
+        _accion("Tamaño", "tamano", not maximizada)
+        menu.addSeparator()
+        _accion("Minimizar", "minimizar")
+        _accion("Maximizar", "maximizar", not maximizada)
+        menu.addSeparator()
+        _accion("Cerrar", "cerrar")
+        return menu
+
+    def _mostrar_menu_titulo(self, posicion) -> None:
+        # En Windows se muestra el menu de sistema REAL (el del caption
+        # nativo): GetSystemMenu + TrackPopupMenuEx, y el comando elegido
+        # se despacha con WM_SYSCOMMAND como haria DefWindowProc. Asi el
+        # clic derecho en la barra propia se comporta igual que en una
+        # ventana con marco del sistema (localizacion, atajos Alt+F4...).
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                from ctypes import wintypes
+
+                user32 = ctypes.windll.user32
+                hwnd = wintypes.HWND(int(self.winId()))
+                user32.GetSystemMenu.restype = ctypes.c_void_p
+                user32.GetSystemMenu.argtypes = [wintypes.HWND, wintypes.BOOL]
+                user32.TrackPopupMenuEx.restype = wintypes.UINT
+                user32.TrackPopupMenuEx.argtypes = [
+                    ctypes.c_void_p, wintypes.UINT, ctypes.c_int, ctypes.c_int,
+                    wintypes.HWND, ctypes.c_void_p,
+                ]
+                user32.SendMessageW.restype = ctypes.c_ssize_t
+                user32.SendMessageW.argtypes = [
+                    wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                ]
+                asegurar_menu_sistema(self)
+                menu_sistema = user32.GetSystemMenu(hwnd, False)
+                _log_diag(
+                    "sysmenu.log",
+                    f"menu={menu_sistema} estilo="
+                    f"{user32.GetWindowLongPtrW(hwnd, -16):#x} pos={posicion.x()},{posicion.y()}",
+                )
+                if not menu_sistema:
+                    estilo = user32.GetWindowLongPtrW(hwnd, -16)
+                    raise RuntimeError(
+                        f"GetSystemMenu devolvio None; estilo={estilo:#x}"
+                    )
+                if menu_sistema:
+                    # TPM_RETURNCMD | TPM_RIGHTBUTTON
+                    comando = user32.TrackPopupMenuEx(
+                        menu_sistema, 0x0100 | 0x0002,
+                        int(posicion.x()), int(posicion.y()), hwnd, None,
+                    )
+                    _log_diag("sysmenu.log", f"comando={comando:#x}")
+                    if comando:
+                        if comando in (0xF010, 0xF000):  # SC_MOVE / SC_SIZE
+                            user32.ReleaseCapture()
+                        user32.SendMessageW(hwnd, 0x0112, comando, 0)
+                    return
+            except Exception:
+                try:
+                    import traceback
+
+                    from config import OUTPUT_DIR
+
+                    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+                    (OUTPUT_DIR / "sysmenu.log").write_text(
+                        traceback.format_exc(), encoding="utf-8"
+                    )
+                except Exception:
+                    pass
+        accion = self._crear_menu_titulo().exec(posicion)
+        if accion is None:
+            return
+        clave = accion.data()
+        if clave == "minimizar":
+            self.showMinimized()
+        elif clave == "maximizar":
+            self.showMaximized()
+        elif clave == "restaurar":
+            self.showNormal()
+        elif clave == "cerrar":
+            self.close()
+        elif clave == "mover":
+            self._mover_por_sistema()
+        elif clave == "tamano":
+            self._tamano_por_sistema()
+
+    def _mover_por_sistema(self) -> None:
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            user32.ReleaseCapture()
+            user32.SendMessageW(int(self.winId()), 0x0112, 0xF010, 0)  # SC_MOVE
+        except Exception:
+            pass
+
+    def _tamano_por_sistema(self) -> None:
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            user32.ReleaseCapture()
+            # SC_SIZE | HTTOP: se redimensiona desde el borde superior,
+            # que es donde nace el gesto (la propia title bar).
+            user32.SendMessageW(int(self.winId()), 0x0112, 0xF003, 0)
+        except Exception:
+            pass
 
     def _aplicar_tema(self, oscuro: bool) -> None:
         gestor = obtener_gestor()
         if gestor is not None:
             gestor.aplicar(oscuro)
         if es_windows_10():
-            aplicar_titulo_oscuro(self, oscuro)
+            aplicar_titulo_oscuro_y_repintar(self, oscuro)
+            for ventana in QApplication.topLevelWidgets():
+                if (
+                    ventana is not self
+                    and ventana.isWindow()
+                    and ventana.isVisible()
+                ):
+                    aplicar_titulo_oscuro_y_repintar(ventana, oscuro)
         self._actualizar_texto_tema()
 
     def _actualizar_texto_tema(self) -> None:
@@ -498,6 +648,13 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
             return
         if nombre in self.navigationInterface.panel.items:
             self.navigationInterface.setCurrentItem(nombre)
+        else:
+            # Paginas sin item propio (Reportes): ninguna queda marcada,
+            # en vez de dejar seleccionada la anterior.
+            for item in self.navigationInterface.panel.items.values():
+                widget = getattr(item, "widget", None)
+                if widget is not None and hasattr(widget, "setSelected"):
+                    widget.setSelected(False)
 
     def showEvent(self, evento: QEvent) -> None:
         super().showEvent(evento)
@@ -511,13 +668,19 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
             self._timer_refuerzo.start(80)
 
     def _reforzar_estilo_ventana(self) -> None:
-        if self.isVisible() and not self.isMaximized() and not self.isMinimized():
+        if self.isVisible() and not self.isMinimized():
             self._aplicar_estilo_ventana()
 
     def _aplicar_estilo_ventana(self) -> None:
+        if es_windows_10():
+            # Tambien maximizado: sin repintado del marco, el titulo
+            # queda claro aunque el atributo inmersivo este en 1.
+            aplicar_titulo_oscuro_y_repintar(self, isDarkTheme())
         if self.isMaximized():
             return
         aplicar_estilo_ventana(self)
+        if es_windows_10():
+            aplicar_titulo_oscuro_y_repintar(self, isDarkTheme())
 
     def closeEvent(self, evento: QCloseEvent) -> None:
         self._timer_refuerzo.stop()
@@ -726,8 +889,10 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
             refrescar()
 
         self._paginas.setUpdatesEnabled(False)
-        self.switchTo(pagina)
-        self._paginas.setUpdatesEnabled(True)
+        try:
+            self.switchTo(pagina)
+        finally:
+            self._paginas.setUpdatesEnabled(True)
 
         self._marcar_activa(nombre)
 
