@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import os
 import re
 import sys
 
@@ -172,16 +173,17 @@ def _cargar_fuentes() -> str:
     if elegida != FAMILIA_FUENTE:
         _logger.warning("No se pudo cargar la fuente %s; se usará %s.",
                         FAMILIA_FUENTE, elegida or "la fuente de sustitución de Qt")
-    try:
-        from config import OUTPUT_DIR
+    if os.environ.get("BT_DEBUG_TEMA") == "1":
+        try:
+            from config import OUTPUT_DIR
 
-        # Sin crear carpetas: si output/ no existe, el log se omite
-        # (la app lo crea al arrancar, antes de instalar el tema).
-        (OUTPUT_DIR / "fuentes.log").write_text(
-            "\n".join(lineas), encoding="utf-8"
-        )
-    except OSError:
-        pass
+            # Sin crear carpetas: si output/ no existe, el log se omite
+            # (la app lo crea al arrancar, antes de instalar el tema).
+            (OUTPUT_DIR / "fuentes.log").write_text(
+                "\n".join(lineas), encoding="utf-8"
+            )
+        except OSError:
+            pass
     _fuentes_cache = (elegida, lineas, identificadores)
     return elegida
 

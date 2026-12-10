@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from typing import Callable
 
@@ -144,6 +145,10 @@ _MarcoPrincipal = FluentWindow
 
 
 def _log_diag(nombre: str, texto: str) -> None:
+    # Diagnostico solo con BT_DEBUG_TEMA=1 (la misma puerta que el gestor
+    # de tema): en produccion no se escriben logs por accion del usuario.
+    if os.environ.get("BT_DEBUG_TEMA") != "1":
+        return
     try:
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         with (OUTPUT_DIR / nombre).open("a", encoding="utf-8") as archivo:
@@ -574,17 +579,9 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
                         user32.SendMessageW(hwnd, 0x0112, comando, 0)
                     return
             except Exception:
-                try:
-                    import traceback
+                import traceback
 
-                    from config import OUTPUT_DIR
-
-                    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-                    (OUTPUT_DIR / "sysmenu.log").write_text(
-                        traceback.format_exc(), encoding="utf-8"
-                    )
-                except Exception:
-                    pass
+                _log_diag("sysmenu.log", traceback.format_exc())
         accion = self._crear_menu_titulo().exec(posicion)
         if accion is None:
             return
