@@ -61,8 +61,20 @@ class FiltroScrollSuave(QObject):
         self._pendiente: dict[int, int] = {}
 
     def eventFilter(self, objetivo: QObject, evento) -> bool:
-        if evento.type() == QEvent.Type.Wheel:
+        tipo = evento.type()
+        if tipo == QEvent.Type.Wheel:
             return self._rueda(objetivo, evento)
+        if (
+            self._pendiente
+            and tipo == QEvent.Type.DynamicPropertyChange
+            and objetivo is QApplication.instance()
+            and evento.propertyName() == CLAVE_REDUCIR_ANIMACIONES.encode()
+            and objetivo.property(CLAVE_REDUCIR_ANIMACIONES)
+        ):
+            for clave in tuple(self._pendiente):
+                animacion = self._animaciones.get(clave)
+                if animacion is not None:
+                    animacion.setCurrentTime(animacion.duration())
         return False
 
     def _rueda(self, objetivo: QObject, evento) -> bool:
@@ -106,9 +118,9 @@ class FiltroScrollSuave(QObject):
         local = QApplication.instance().property(CLAVE_REDUCIR_ANIMACIONES)
         if (
             (self._reducir_al_inicio if local is None else local)
-            or _windows_reduce_animaciones()
-            or _es_windows_10()
             or barra.isSliderDown()
+            or _es_windows_10()
+            or _windows_reduce_animaciones()
         ):
             self._detener(barra)
             barra.setValue(barra.value() - pixeles)

@@ -338,3 +338,48 @@ def test_configuracion_persiste_movimiento_al_guardar(aplicacion, tmp_path, monk
     finally:
         ventana.close()
         aplicacion.setProperty(preferencias.CLAVE_REDUCIR_ANIMACIONES, anterior)
+
+
+def test_win10_no_consulta_animaciones_para_desplazamiento_directo(aplicacion, filtro, monkeypatch):
+    consultas = []
+    monkeypatch.setattr(scroll_suave, "_es_windows_10", lambda: True)
+    monkeypatch.setattr(scroll_suave, "_windows_reduce_animaciones", lambda: consultas.append(1))
+    monkeypatch.setattr(filtro, "_reducir_al_inicio", False)
+    tabla = tabla_pixel(300, 4)
+    tabla.show()
+    aplicacion.processEvents()
+    barra = tabla.verticalScrollBar()
+    barra.setValue(200)
+    rueda(tabla.viewport())
+    assert barra.value() == 160
+    assert not consultas
+    assert not filtro._animaciones
+    tabla.close()
+
+
+def test_reducir_movimiento_completa_la_rueda_pendiente(aplicacion, filtro, monkeypatch):
+    from services.preferencias import CLAVE_REDUCIR_ANIMACIONES
+
+    monkeypatch.setattr(scroll_suave, "_es_windows_10", lambda: False)
+    monkeypatch.setattr(scroll_suave, "_windows_reduce_animaciones", lambda: False)
+    anterior = aplicacion.property(CLAVE_REDUCIR_ANIMACIONES)
+    tabla = tabla_pixel(300, 4)
+    try:
+        aplicacion.setProperty(CLAVE_REDUCIR_ANIMACIONES, False)
+        tabla.show()
+        aplicacion.processEvents()
+        barra = tabla.verticalScrollBar()
+        barra.setValue(200)
+        rueda(tabla.viewport())
+        rueda(tabla.viewport())
+        assert barra.value() == 200
+        aplicacion.setProperty(CLAVE_REDUCIR_ANIMACIONES, True)
+        assert barra.value() == 120
+        assert not filtro._pendiente
+        aplicacion.setProperty(CLAVE_REDUCIR_ANIMACIONES, False)
+        rueda(tabla.viewport())
+        assert barra.value() == 120
+        assert filtro._pendiente[id(barra)] == 80
+    finally:
+        aplicacion.setProperty(CLAVE_REDUCIR_ANIMACIONES, anterior)
+        tabla.close()
