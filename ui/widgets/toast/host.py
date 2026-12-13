@@ -20,7 +20,12 @@ from ui.widgets.toast.cola import (
 )
 from ui.widgets.toast.contenido import ContenidoAviso, escala_aviso
 from ui.widgets.toast.gestos import GESTOS_DEFECTO, attach_gestures
-from ui.widgets.toast.morph import MORPH_DEFECTO, ControlMorph, morph_desde_origen
+from ui.widgets.toast.morph import (
+    MORPH_DEFECTO,
+    ControlMorph,
+    finalizar_restauracion,
+    morph_desde_origen,
+)
 from ui.widgets.toast.movimiento import (
     Easing,
     kill_motion,
@@ -191,7 +196,15 @@ class HostAvisos(QObject):
     @reduced_motion.setter
     def reduced_motion(self, valor: bool) -> None:
         self._reduced_motion = bool(valor)
-        for aviso in self._avisos.values():
+        if self._reduced_motion:
+            for ctrl in tuple(self._morph_controllers.values()):
+                ctrl.settle()
+            for item in self._cola.items:
+                if isinstance(item.origen, QWidget):
+                    finalizar_restauracion(item.origen)
+        for aviso in tuple(self._avisos.values()):
+            if sip.isdeleted(aviso):
+                continue
             aviso.set_reduced_motion(self._override_motion())
             motion_of(aviso).set_reduced_motion(self._override_motion())
 

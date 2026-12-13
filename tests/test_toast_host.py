@@ -322,3 +322,47 @@ def test_lista_se_colapsa_con_el_padre_y_recalcula_al_actualizar(host, padre) ->
     QTest.qWait(20)
     assert contenido._resumen.isHidden()
     assert av.height() < antes
+
+
+def test_reducir_movimiento_durante_entrada_hover_y_salida(host):
+    saliente = host.mostrar("Cerrando", duracion=0)
+    host.descartar(saliente)
+    assert saliente in host._saliendo
+    actual = host.mostrar("Visible", duracion=5000, posicion="bottom-left")
+    aviso = host._avisos[actual]
+    aviso.establecer_hover(True)
+    host.reduced_motion = True
+    assert saliente not in host._saliendo
+    assert host.avisos == [aviso]
+    assert aviso._hover_scale == 1.0
+    assert aviso._estado_transform["opacity"] == 1.0
+    assert aviso._estado_transform["blur"] == 0.0
+    assert host._timers.tiene(actual)
+    host.descartar(actual)
+    assert not host.avisos
+    assert not host._timers.tiene(actual)
+
+
+@pytest.mark.parametrize("restaurando", [False, True])
+def test_reducir_movimiento_restaura_el_origen_sin_espera(host, padre, restaurando):
+    from PyQt6.QtWidgets import QGraphicsOpacityEffect
+
+    from ui.widgets.toast import morph
+
+    boton = QPushButton("Guardar", padre)
+    boton.setGeometry(50, 500, 100, 36)
+    efecto = QGraphicsOpacityEffect(boton)
+    efecto.setOpacity(0.6)
+    boton.setGraphicsEffect(efecto)
+    boton.show()
+    actual = host.mostrar("Guardado", duracion=0, origen=boton)
+    assert actual in host._morphing
+    if restaurando:
+        host._morph_controllers[actual].settle()
+        assert id(boton) in morph._origenes_timers
+    host.reduced_motion = True
+    assert actual not in host._morphing
+    assert not host._avisos[actual]._en_morph
+    assert id(boton) not in morph._origenes_timers
+    assert not boton.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    assert boton.graphicsEffect().opacity() == 0.6

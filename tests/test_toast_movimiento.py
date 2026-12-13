@@ -128,3 +128,31 @@ def test_element_motion_y_reduced_motion(aplicacion_global, monkeypatch) -> None
 
     kill_motion(widget)
     widget.deleteLater()
+
+
+def test_reducir_movimiento_completa_solo_transiciones_vigentes(aplicacion_global):
+    from PyQt6.QtTest import QTest
+
+    widget = QWidget()
+    ctrl = motion_of(widget, reduced_motion=False)
+    completadas = []
+    ctrl.to({"x": 10}, delay=0.03, on_complete=lambda: completadas.append("cancelada"))
+    ctrl.to({"x": 90, "y": 45}, delay=0.03, on_complete=lambda: completadas.append("demorada"))
+    ctrl.to({"opacity": 0.5}, duration=1, on_complete=lambda: completadas.append("activa"))
+    assert ctrl.motion._channels["opacity"].active
+    assert ctrl._timers
+
+    ctrl.set_reduced_motion(True)
+    assert ctrl.get("x") == 90 and ctrl.get("y") == 45
+    assert ctrl.get("opacity") == 0.5
+    assert not ctrl._timers
+    assert not any(canal.active for canal in ctrl.motion._channels.values())
+    assert sorted(completadas) == ["activa", "demorada"]
+    ctrl.set_reduced_motion(False)
+    QTest.qWait(60)
+    assert sorted(completadas) == ["activa", "demorada"]
+    assert not any(canal.active for canal in ctrl.motion._channels.values())
+    ctrl.to({"x": 120}, duration=1)
+    assert ctrl.motion._channels["x"].active
+    ctrl.kill()
+    widget.deleteLater()

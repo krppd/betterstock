@@ -406,6 +406,8 @@ class Aviso(QWidget):
 
     def set_reduced_motion(self, valor: bool | None) -> None:
         self._reduced_motion = valor
+        if valor and self._hover_activo:
+            self._hover_ctrl.kill().set({"scale": 1.0})
         self._hover_ctrl.set_reduced_motion(valor)
 
     def set_posicion(self, posicion: str) -> None:

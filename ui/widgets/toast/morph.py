@@ -121,6 +121,25 @@ def hide_origin(element: Any) -> None:
 
 ocultar_origen = hide_origin
 
+def finalizar_restauracion(element: QWidget) -> None:
+    eid = id(element)
+    timer = _origenes_timers.pop(eid, None)
+    if timer is None:
+        return
+    if not sip.isdeleted(timer):
+        timer.stop()
+        timer.deleteLater()
+    efecto = _origenes_efectos.pop(eid, None)
+    previo = _origenes_previos.pop(eid, None)
+    if efecto is None or sip.isdeleted(element) or element.graphicsEffect() is not efecto:
+        return
+    if previo is None:
+        element.setGraphicsEffect(None)
+    else:
+        restaurado = QGraphicsOpacityEffect(element)
+        restaurado.setOpacity(previo)
+        element.setGraphicsEffect(restaurado)
+
 def restore_origin(element: Any) -> None:
     eid = id(element)
     if not isinstance(element, QWidget) or sip.isdeleted(element):
@@ -129,6 +148,8 @@ def restore_origin(element: Any) -> None:
         _origenes_previos.pop(eid, None)
         return
     element.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+    if eid in _origenes_timers:
+        return
 
     efecto = _origenes_efectos.get(eid)
     if efecto is None or sip.isdeleted(efecto) or element.graphicsEffect() is not efecto:
@@ -145,27 +166,13 @@ def restore_origin(element: Any) -> None:
 
     def _paso() -> None:
         if sip.isdeleted(element) or sip.isdeleted(efecto):
-            timer.stop()
-            _origenes_efectos.pop(eid, None)
-            _origenes_timers.pop(eid, None)
-            _origenes_previos.pop(eid, None)
+            finalizar_restauracion(element)
             return
         indice[0] += 1
         t = min(1.0, indice[0] / pasos)
         efecto.setOpacity(t)
         if t >= 1.0:
-            timer.stop()
-            timer.deleteLater()
-            _origenes_timers.pop(eid, None)
-            _origenes_efectos.pop(eid, None)
-            previo = _origenes_previos.pop(eid, None)
-            if element.graphicsEffect() is efecto:
-                if previo is None:
-                    element.setGraphicsEffect(None)
-                else:
-                    restaurado = QGraphicsOpacityEffect(element)
-                    restaurado.setOpacity(previo)
-                    element.setGraphicsEffect(restaurado)
+            finalizar_restauracion(element)
 
     timer.timeout.connect(_paso)
     timer.start()

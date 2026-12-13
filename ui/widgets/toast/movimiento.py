@@ -421,7 +421,7 @@ class ElementMotion:
         self._widget_ref: weakref.ref[Any] = weakref.ref(widget)
         self._reduced_motion = reduced_motion
         self._grupos: dict[str, _GrupoAnimacion] = {}
-        self._timers: set[QTimer] = set()
+        self._timers: dict[QTimer, tuple[_GrupoAnimacion, Mapping[str, float]]] = {}
         self._base_pos: QPoint | None = widget.pos() if isinstance(widget, QWidget) else None
         self._efecto_opacidad: QGraphicsOpacityEffect | None = None
         self.motion = create_motion(
@@ -443,6 +443,21 @@ class ElementMotion:
 
     def set_reduced_motion(self, valor: bool | None) -> None:
         self._reduced_motion = valor
+        if not (self._grupos or self._timers) or not prefers_reduced_motion(valor):
+            return
+        objetivos = {
+            clave: canal.target
+            for clave, canal in self.motion._channels.items() if canal.active
+        }
+        for grupo, props in self._timers.values():
+            if not grupo.cancelado:
+                objetivos.update(props)
+        pendientes = tuple(self._grupos.items())
+        self._detener()
+        self.motion.animate(objetivos)
+        for clave, grupo in pendientes:
+            if self._grupos.get(clave) is grupo:
+                self._asentar_clave(clave)
 
     def render(self) -> None:
         widget = self._widget_ref()
@@ -552,13 +567,13 @@ class ElementMotion:
             timer.setSingleShot(True)
 
             def _disparar() -> None:
-                self._timers.discard(timer)
+                self._timers.pop(timer, None)
                 if not sip.isdeleted(timer):
                     timer.deleteLater()
                 arrancar()
 
             timer.timeout.connect(_disparar)
-            self._timers.add(timer)
+            self._timers[timer] = (grupo, props)
             timer.start(max(1, round(retardo * 1000.0)))
         else:
             arrancar()
@@ -568,13 +583,16 @@ class ElementMotion:
     def get(self, key: str) -> float:
         return self.motion.state[key]
 
-    def kill(self) -> ElementMotion:
+    def _detener(self) -> None:
         self.motion.stop()
         for timer in tuple(self._timers):
             if not sip.isdeleted(timer):
                 timer.stop()
                 timer.deleteLater()
         self._timers.clear()
+
+    def kill(self) -> ElementMotion:
+        self._detener()
         for grupo in self._grupos.values():
             grupo.cancelado = True
         self._grupos.clear()
