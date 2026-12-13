@@ -79,8 +79,6 @@ def test_descartar_quitar_descartar_todos_y_configure() -> None:
     uno = cola.show({"message": "uno"})
     dos = cola.show({"message": "dos"})
     assert cola.get(uno).closable is True
-    # Sin posición explícita, los avisos que no son success van a la derecha;
-    # la posición configurada es el ancla de las confirmaciones.
     assert cola.get(uno).posicion == "top-right"
 
     cola.dismiss(uno)

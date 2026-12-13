@@ -174,11 +174,6 @@ class VentanaCaja(QWidget, VentanaBase):
         self.recalcular()
 
     def _iniciar_interfaz(self) -> None:
-        # El contenido va dentro de un ScrollArea: en ventanas angostas
-        # las filas (turnos, paneles) superan el ancho util y quedaban
-        # cortadas a la derecha (botones inalcanzables).
-        # QScrollArea de Qt (no el de Fluent, que fuerza la barra
-        # horizontal en AlwaysOff): aca el scroll horizontal es real.
         scroll = QScrollArea(self)
         scroll.setObjectName("scrollCaja")
         scroll.setWidgetResizable(True)
@@ -199,7 +194,6 @@ class VentanaCaja(QWidget, VentanaBase):
         layout.addLayout(self._armar_paneles(), 1)
 
         scroll.setWidget(interior)
-        # Despues de setWidget: Fluent ScrollArea resetea las policies.
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self._scroll_transparente(scroll)

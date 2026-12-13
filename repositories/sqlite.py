@@ -69,8 +69,6 @@ CREATE TABLE IF NOT EXISTS facturacion_cola(
     creado_en TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );"""
 
-# Los índices se crean después de las migraciones: algunas columnas indexadas
-# (p. ej. productos.codigo_barras) se agregan en bases viejas recién en la migración.
 INDICES = """CREATE INDEX IF NOT EXISTS idx_movimientos_fecha ON movimientos(fecha);
 CREATE INDEX IF NOT EXISTS idx_movimientos_producto ON movimientos(codigo_producto);
 CREATE INDEX IF NOT EXISTS idx_ventas_fecha ON ventas(fecha);
@@ -120,9 +118,6 @@ def conectar(origen: str | Path) -> sqlite3.Connection:
     if inicializar:
         conexion.executescript(ESQUEMA)
 
-    # Las migraciones son baratas (~0,15 ms) y autocurativas: se ejecutan en
-    # cada conexión para reparar esquemas antiguos que hayan perdido columnas,
-    # aunque la base ya esté versionada.
     _migrar_usuarios(conexion)
     _migrar_cierres(conexion)
     _migrar_productos(conexion)

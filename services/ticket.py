@@ -15,7 +15,6 @@ PAPEL_80MM = "80mm"
 PAPEL_A4 = "a4"
 PAPEL_POR_DEFECTO = PAPEL_58MM
 
-# Caracteres por línea según el papel elegido en Configuración > Impresión.
 ANCHOS_POR_PAPEL: dict[str, int] = {
     PAPEL_58MM: 32,
     PAPEL_80MM: 48,

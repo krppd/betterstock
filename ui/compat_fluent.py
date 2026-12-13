@@ -35,12 +35,10 @@ def _arreglar_scroll_del_calendario() -> None:
             if not es_windows_10():
                 barra.setScrollAnimation(300, QEasingCurve.Type.OutQuad)
         except (AttributeError, TypeError, RuntimeError):
-            # Si cambió la barra o su animación, no tocar señales desconocidas.
             return
         try:
             desconectar(self._onFirstScrollFinished)
         except (TypeError, RuntimeError):
-            # Ya desconectado, o destruido por Qt.
             pass
 
     ScrollViewBase._onFirstScrollFinished = _onFirstScrollFinished

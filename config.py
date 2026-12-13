@@ -12,6 +12,12 @@ RECURSOS_DIR: Path = BASE_DIR / "Recursos"
 APP_VERSION: str = "1.0.4"
 """Versión de la app."""
 
+WINDOWS_APP_ID = "BetterStock.POS"
+WINDOWS_PROTOCOLO = "bs"
+WINDOWS_PROTOCOLO_ALIAS = "betterstock"
+WINDOWS_SERVIDOR_LOCAL = "BetterStockPOS"
+WINDOWS_SHORTCUT = "BetterStock.lnk"
+
 ALERTAS_EN_AVISO_STOCK: int = 5
 """Cuántos productos críticos se listan en el aviso de stock bajo al iniciar."""
 

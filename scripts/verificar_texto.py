@@ -289,8 +289,6 @@ def _ajustar_tamano(ventana: QWidget, minimo: bool) -> None:
 
 
 def main() -> int:
-    # La consola de Windows imprime en cp1252: sin esto, cualquier texto
-    # fuera de ese mapa (p. ej. el "✕" de cerrar) rompe el informe.
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = _argumentos()
     if args.dpi_125:
@@ -364,7 +362,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    # El teardown de Qt se cuelga con un segment fault: se sale sin limpiar.
     codigo = main()
     sys.stdout.flush()
     sys.stderr.flush()

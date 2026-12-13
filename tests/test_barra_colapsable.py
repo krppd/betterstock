@@ -80,15 +80,11 @@ def test_al_colapsar_la_barra_fluent_queda_compacta(principal):
     principal._alternar_barra(animar=False)
     panel = principal.navigationInterface.panel
     assert panel.isCollapsed()
-    # El bug era de geometria, no de estado: el panel debe medir 48px
-    # y la interfaz seguirlo (si no, queda una columna muerta al lado).
     assert panel.width() == 48
     assert principal.navigationInterface.width() == 48
 
 
 def test_al_expander_la_barra_fluent_vuelve_a_modo_expandido(principal):
-    # Ancha y visible: si no, Fluent elige displayMode MENU y la
-    # interfaz no sigue el ancho del panel (comportamiento upstream).
     principal.resize(1400, 800)
     principal.show()
     QApplication.processEvents()

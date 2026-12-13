@@ -278,8 +278,6 @@ def test_ancho_se_adapta_y_el_badge_no_deja_unidad_huerfana(host) -> None:
                        filas=[Fila(nombre, badge)], duracion=0)
     av = host._avisos[tid]
     fila = av._contenido._renglones[0]
-    # Al ancho maximo el nombre puede elidirse segun las metricas de la
-    # fuente; el badge nunca debe cortarse.
     assert fila.nombre.text().startswith(nombre[:20])
     assert fila.badge.text() == badge
     assert not fila.nombre.geometry().intersects(fila.badge.geometry())

@@ -41,8 +41,6 @@ def test_morph_arranca_en_posicion_y_tamano_del_origen(aplicacion_global) -> Non
     assert id_aviso not in host._morphing
     assert len(host.avisos) == 1
     assert not host.avisos[0]._en_morph
-    # La restauracion es un fade con QTimer (10x30 ms): en Windows el
-    # temporizador puede demorar mas que el margen fijo de la espera.
     limite = time.monotonic() + 2.0
     while boton.graphicsEffect() is not None and time.monotonic() < limite:
         QTest.qWait(50)
@@ -72,8 +70,6 @@ def test_restaurar_conserva_el_efecto_previo(aplicacion_global) -> None:
     assert efecto_oculto.opacity() == 0.0
 
     restore_origin(boton)
-    # Qt destruye el efecto previo al instalar el nuevo: se recrea uno
-    # nuevo con la opacidad guardada, no el mismo objeto.
     limite = time.monotonic() + 2.0
     while boton.graphicsEffect() is efecto_oculto and time.monotonic() < limite:
         QTest.qWait(50)

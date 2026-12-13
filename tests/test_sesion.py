@@ -79,7 +79,9 @@ def test_login_aceptado_sin_usuario_no_abre_principal(monkeypatch) -> None:
 
 
 def test_accion_desde_argumentos_protocolo() -> None:
-    from app import _accion_desde_argumentos
+    from app import _SERVIDOR_LOCAL, _accion_desde_argumentos
+
+    assert _SERVIDOR_LOCAL == "BetterStockPOS"
 
     assert _accion_desde_argumentos(["bs://alertas"]) == "alertas"
     assert _accion_desde_argumentos(["betterstock://alertas"]) == "alertas"

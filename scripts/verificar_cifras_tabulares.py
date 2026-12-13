@@ -103,7 +103,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    # El teardown de Qt se cuelga con un segment fault: se sale sin limpiar.
     codigo = main()
     sys.stdout.flush()
     sys.stderr.flush()

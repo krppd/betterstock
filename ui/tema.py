@@ -325,7 +325,6 @@ PLANTILLA_BOTON = Template(
     "color: ${gris_deshabilitado}; border: 1px solid ${borde};}"
 )
 
-# (fondo, texto, borde, hover, presionado)
 _FAMILIAS_BOTON = {
     "primaria": ("verde", "texto_inverso", "verde_oscuro", "verde_oscuro", "verde_presionado"),
     "destructiva": ("superficie", "rojo", "rojo", "rojo_suave", "rojo_presionado"),

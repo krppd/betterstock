@@ -32,7 +32,6 @@ from views.ventana_detalle_venta import VentanaDetalleVenta
 HOY = date(2026, 10, 25)
 TOTAL = 3000.0
 
-# Sin pago mixto en esta edición, los tests del flujo mixto se saltean.
 HAY_MIXTO = METODO_MIXTO in MEDIOS_DE_LA_EDICION
 requiere_mixto = pytest.mark.skipif(
     not HAY_MIXTO, reason="el pago mixto no está en esta edición")

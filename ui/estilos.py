@@ -177,8 +177,6 @@ def _cargar_fuentes() -> str:
         try:
             from config import OUTPUT_DIR
 
-            # Sin crear carpetas: si output/ no existe, el log se omite
-            # (la app lo crea al arrancar, antes de instalar el tema).
             (OUTPUT_DIR / "fuentes.log").write_text(
                 "\n".join(lineas), encoding="utf-8"
             )
@@ -307,8 +305,6 @@ def aplicar_color_fluent(qt: QApplication | None = None, oscuro: bool | None = N
         from qfluentwidgets import qconfig, setThemeColor
     except ImportError:
         return
-    # En Win10 manda el acento de Personalizacion; el verde de marca
-    # queda para los tokens propios (botones primarios del QSS).
     color = acento_sistema_win10() or color_fluent(oscuro)
     try:
         actual = qconfig.get(qconfig.themeColor)

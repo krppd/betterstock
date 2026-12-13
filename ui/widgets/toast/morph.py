@@ -110,8 +110,6 @@ def hide_origin(element: Any) -> None:
 
     efecto = _origenes_efectos.get(eid)
     if efecto is None or sip.isdeleted(efecto) or element.graphicsEffect() is not efecto:
-        # Qt borra el efecto anterior al instalar el nuevo: se conserva
-        # su opacidad para recrearlo al restaurar (ver restore_origin).
         previo = element.graphicsEffect()
         if previo is not None and isinstance(previo, QGraphicsOpacityEffect):
             _origenes_previos[eid] = previo.opacity()

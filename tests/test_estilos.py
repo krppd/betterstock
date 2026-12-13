@@ -31,8 +31,6 @@ def _gestor_limpio():
 
     aplicacion = QApplication.instance() or QApplication([])
     estilos.aplicar_escala(estilos.ESCALA_NORMAL)
-    # Los botones Fluent vivos de otros tests quedan en estos WeakSets y se
-    # re-renderizan al cambiar de tema. Limpiarlos aísla este gestor.
     gestor_tema._botones.clear()
     gestor_tema._vigilados.clear()
     gestor = GestorTema(aplicacion)
@@ -68,9 +66,6 @@ def test_cambio_de_tema_aplica_una_sola_hoja(monkeypatch) -> None:
 
     gestor.aplicar(not isDarkTheme())
 
-    # Lo que importa es una sola hoja global. Los setStyleSheet por widget
-    # vienen de los suscriptores de themeChanged que siguen vivos de otros
-    # tests; no los dispara el gestor.
     assert contador["global"] == 1
 
 

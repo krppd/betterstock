@@ -885,8 +885,6 @@ class HostAvisos(QObject):
             if aviso is None:
                 self._crear_aviso(item)
             elif item.reinicios != self._reinicios.get(item.id, 0):
-                # Marcar reinicios recien tras actualizar bien: si
-                # preparar() falla, el proximo _sincronizar reintenta.
                 self._actualizar_aviso(aviso, item)
                 self._reinicios[item.id] = item.reinicios
                 self.relayout(item.posicion)

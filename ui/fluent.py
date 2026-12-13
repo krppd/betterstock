@@ -19,7 +19,6 @@ from qfluentwidgets import isDarkTheme, qconfig
 from ui.tema import COLORES, COLORES_OSCUROS
 
 
-# Conserva los nombres de Fluent; toma el valor base de los tokens de la app.
 _ALIAS = {
     "texto": "texto",
     "texto_suave": "texto_secundario",
@@ -42,7 +41,6 @@ _ALIAS = {
     "gris_linea": "gris_linea",
 }
 
-# Los roles con una superficie o contraste diferente conservan su tono propio.
 CLARO = {
     **{nombre: COLORES[token] for nombre, token in _ALIAS.items()},
     "informacion": "#0284C7",

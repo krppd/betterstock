@@ -69,7 +69,6 @@ def test_el_filtro_tolera_window_activate(aplicacion: QApplication) -> None:
     ventana.resize(300, 200)
     ventana.show()
     aplicacion.processEvents()
-    # No debe tumbar la app: el repintado diferido corre en el loop.
     aplicacion.sendEvent(ventana, QEvent(QEvent.Type.WindowActivate))
     aplicacion.processEvents()
     ventana.close()
@@ -88,8 +87,6 @@ def test_asegurar_menu_sistema_en_ventana(aplicacion: QApplication) -> None:
         from PyQt6.QtGui import QGuiApplication
 
         if QGuiApplication.platformName() != "offscreen":
-            # Con QPA real el bit WS_SYSMENU queda en el estilo; en
-            # offscreen no hay HWND de verdad y la lectura da 0.
             import ctypes
             from ctypes import wintypes
 

@@ -10,8 +10,6 @@ DWMWA_NCRENDERING_POLICY = 2
 DWMNCRP_ENABLED = 2
 DWMWA_WINDOW_CORNER_PREFERENCE = 33
 DWMWCP_ROUND = 2
-# Título oscuro inmersivo: el atributo actual es el 20 (Win10 20H1+); el 19
-# es el que usaban las compilaciones previas.
 DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_USE_IMMERSIVE_DARK_MODE_OLD = 19
 S_OK = 0
@@ -169,11 +167,9 @@ def asegurar_menu_sistema(ventana: QWidget) -> bool:
         poner.restype = ctypes.c_ssize_t
         poner.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
         estilo = obtener(manejador, GWL_STYLE)
-        if estilo & 0x00080000:  # WS_SYSMENU ya presente
+        if estilo & 0x00080000:
             return True
         poner(manejador, GWL_STYLE, estilo | 0x00080000)
-        # Sin FRAMECHANGED aca: qframelesswindow reescribe el estilo al
-        # recalcular el marco y borraria el bit recien puesto.
         return True
     except Exception:
         return False
@@ -190,9 +186,6 @@ class _FiltroTituloOscuro(QObject):
         ):
             from qfluentwidgets import isDarkTheme
 
-            # DWM descarta el atributo fijado antes de mapear la ventana:
-            # en el Show todavia no es visible y el readback vuelve a 0.
-            # Diferido al proximo turno del loop, ya visible, queda.
             QTimer.singleShot(
                 0, lambda w=objeto: aplicar_titulo_oscuro_y_repintar(w, isDarkTheme())
             )
@@ -245,8 +238,6 @@ def aplicar_estilo_ventana(ventana: QWidget) -> bool:
         ):
             return False
 
-        # Get/SetWindowLongPtrW es la variante segura en 64 bits; en 32 bits
-        # esos símbolos no existen y se cae a Get/SetWindowLongW.
         obtener_largo = getattr(user32, "GetWindowLongPtrW", None)
         poner_largo = getattr(user32, "SetWindowLongPtrW", None)
         tipo_largo = ctypes.c_ssize_t
@@ -291,7 +282,6 @@ def aplicar_estilo_ventana(ventana: QWidget) -> bool:
         mover.restype = wintypes.BOOL
         mover(manejador, None, 0, 0, 0, 0, SWP_FLAGS)
 
-        # Esquinas redondeadas recién en Windows 11 (build 22000+).
         if (
             hasattr(sys, "getwindowsversion")
             and sys.getwindowsversion().build >= 22000

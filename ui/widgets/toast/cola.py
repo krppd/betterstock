@@ -191,7 +191,6 @@ class ColaAvisos:
         if pos_raw in TOAST_POSITIONS:
             posicion = pos_raw
         elif tipo == "success":
-            # Las confirmaciones van al centro; el resto de los avisos, a la derecha.
             posicion = self._config["position"] if self._config["position"] in TOAST_POSITIONS else "top-center"
         else:
             posicion = "top-right"

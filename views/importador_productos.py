@@ -630,8 +630,6 @@ class ImportadorProductos(QDialog):
         self.btnDeshacer.setEnabled(resultado.creados + resultado.actualizados > 0)
 
     def _avisar(self, titulo: str, mensaje: str) -> None:
-        # QMessageBox nativo: marco de Windows (titulo oscuro via el
-        # filtro de la app) en vez del MessageBox frameless de Fluent.
         caja = QMessageBox(self)
         caja.setWindowTitle(titulo)
         caja.setText(mensaje)

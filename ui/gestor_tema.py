@@ -18,7 +18,6 @@ from qfluentwidgets.common.style_sheet import FluentStyleSheet, getStyleSheet
 
 from ui.compat_fluent import acepta_llamada
 
-# Hojas con selectores de clase de Fluent: seguras de globalizar.
 _GLOBALES = (
     FluentStyleSheet.LABEL,
     FluentStyleSheet.PIVOT,
@@ -35,14 +34,6 @@ _GLOBALES = (
     FluentStyleSheet.CALENDAR_PICKER,
     FluentStyleSheet.NAVIGATION_INTERFACE,
 )
-# DIALOG, TOOL_TIP y SWITCH_BUTTON traen reglas sobre QLabel/QWidget sin clase
-# que, globalizadas, pintarían toda la app. Quedan fuera de _GLOBALES: se
-# aplican por widget y sin registrar, y como nacen al abrirse, ya vienen con el
-# tema vigente.
-#
-# BUTTON también queda por widget: cambiar BUTTON en el QSS global con botones
-# Fluent vivos hace segfault en Qt6/xcb. Por widget el cambio de tema es seguro,
-# así que se re-renderiza solo en los botones existentes.
 
 _GESTOR: "GestorTema | None" = None
 _instrumentado = False
@@ -151,16 +142,9 @@ class GestorTema:
             try:
                 setTheme(tema, save=False)
             except (AttributeError, TypeError, ValueError, RuntimeError):
-                # El palette y QSS propios siguen disponibles.
                 pass
         estilos.aplicar_color_fluent(oscuro=oscuro)
         if familia:
-            # Los widgets Fluent nacen con la fuente de qconfig
-            # (fontFamilies), no con la de la aplicacion: sin esto,
-            # BodyLabel, PushButton y LineEdit quedan en Segoe UI
-            # aunque la fuente cargada sea Geist. Va antes de crear
-            # widgets (el gestor se instala al arrancar) y de armar
-            # la hoja maestra, que cachea las reglas con esa familia.
             try:
                 from qfluentwidgets import qconfig
 
@@ -211,8 +195,6 @@ class GestorTema:
                     return original_set(widget, source, theme, register)
                 if source in _GLOBALES:
                     return
-                # shortcut: el widget conserva el QSS de su tema de creación;
-                # upgrade si algún widget no global llega a ser persistente.
                 widget.setStyleSheet(getStyleSheet(source, theme))
                 if source is FluentStyleSheet.BUTTON:
                     _botones.add(widget)
@@ -302,8 +284,6 @@ def obtener_gestor(qt: QApplication | None = None) -> "GestorTema | None":
         qt = qt if qt is not None else QApplication.instance()
         if qt is None:
             return None
-        # Instalar tarde con widgets vivos: parchea Fluent pero no reaplica la
-        # hoja global, que hace segfault en xcb.
         _GESTOR = GestorTema(qt)
         _GESTOR.instalar(aplicar_hoja=not qt.topLevelWidgets())
     return _GESTOR

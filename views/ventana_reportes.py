@@ -35,8 +35,6 @@ class VentanaReportes(QWidget, VentanaBase):
         self.ui.btnFiltrar.clicked.connect(self.filtrar_reportes)
 
         for campo in (self.ui.dateDesde, self.ui.dateHasta):
-            # Sin popup interno: el click en la flecha abria el calendario
-            # de QDateEdit, que elide los dias a «...» con la hoja de la app.
             campo.setCalendarPopup(False)
             campo.installEventFilter(self)
             campo.lineEdit().installEventFilter(self)
@@ -57,10 +55,6 @@ class VentanaReportes(QWidget, VentanaBase):
         return super().eventFilter(origen, evento)
 
     def _calendario(self):
-        # Una sola instancia reutilizada: crear el CalendarView cuesta
-        # ~0,65 s por apertura (medido); mostrarlo, ~30 ms. Fluent lo
-        # crea con WA_DeleteOnClose: se desactiva para poder reusarlo
-        # y se reconecta la eleccion una sola vez.
         from PyQt6 import sip
 
         vista = getattr(self, "_calendario_fluent", None)
@@ -93,9 +87,6 @@ class VentanaReportes(QWidget, VentanaBase):
             vista.close()
 
     def _abrir_calendario(self, campo) -> None:
-        # El calendario nativo del QDateEdit se ve mal con la hoja de la app
-        # (días elidados a «...»); el CalendarView de Fluent es el que ya
-        # usa Caja (SelectorFechaCaja) y se dimensiona con su sizeHint.
         try:
             vista = self._calendario()
         except Exception:
@@ -127,8 +118,6 @@ class VentanaReportes(QWidget, VentanaBase):
         vista.stackedWidget.setCurrentWidget(vista.dayView)
         x = int(campo.width() / 2 - vista.sizeHint().width() / 2)
         y = campo.height()
-        # exec() de Fluent solo muestra (no es modal): el campo se limpia
-        # en _al_elegir_fecha, no aca, o la eleccion llegaria sin campo.
         vista.exec(campo.mapToGlobal(QtCore.QPoint(x, y)))
 
     def al_mostrar(self) -> None:
@@ -139,7 +128,6 @@ class VentanaReportes(QWidget, VentanaBase):
         desde = self.ui.dateDesde.date().toPyDate()
         hasta = self.ui.dateHasta.date().toPyDate()
         if desde > hasta:
-            # Sin aviso la tabla queda vacía sin explicar por qué.
             self.mostrar_advertencia(
                 "Rango de fechas",
                 "La fecha desde es posterior a la fecha hasta.\n\n"

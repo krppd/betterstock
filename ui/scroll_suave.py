@@ -78,8 +78,6 @@ class FiltroScrollSuave(QObject):
             pixeles < 0 and barra.value() == barra.maximum()
         ):
             self._detener(barra)
-            # Un viewport de Qt puede aceptar la rueda aunque su barra no avance.
-            # Reenviar sólo al primer contenedor capaz de avanzar en esa dirección.
             padre = vista.parentWidget()
             while padre is not None:
                 if isinstance(padre, QAbstractScrollArea):

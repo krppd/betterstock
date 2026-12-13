@@ -73,9 +73,6 @@ def imprimir_ticket(venta: Venta, comercio: Comercio | None = None,
                             identificador, medio_pago,
                             ancho=especificacion.caracteres)
     documento = QtGui.QTextDocument()
-    # Sin un tamaño de página, QTextDocument.print añade su propio margen de
-    # 2 cm: en una térmica eso consume casi todo el ancho disponible.
-    # Medir y paginar en el mismo dispositivo conserva la escala a cualquier DPI.
     documento.documentLayout().setPaintDevice(impresora)
     documento.setDocumentMargin(0)
     documento.setPageSize(QtCore.QSizeF(
@@ -112,8 +109,6 @@ def _columnas(texto: str) -> tuple[str, str] | None:
     if coincidencia is None:
         return None
     izquierda = texto[:coincidencia.start()].strip()
-    # Un detalle largo puede tener el subtotal en la línea siguiente. El
-    # precio unitario que sigue a «x» no es la columna del subtotal.
     if not izquierda or izquierda.endswith(" x"):
         return None
     return izquierda, coincidencia[1]
@@ -142,7 +137,6 @@ def _html_linea(texto: str, estilo: str,
         )
     texto_html = escape(texto.strip())
     if len(texto) - len(texto.lstrip(" ")) >= 4:
-        # Importe que quedó solo en su línea: va pegado a la derecha.
         return f"<p style='text-align:right; margin: 1px 0;'>{texto_html}</p>"
     margen = "margin: 1px 0;"
     if estilo == "titulo":

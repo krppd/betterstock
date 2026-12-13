@@ -8,9 +8,9 @@ import threading
 import xml.sax.saxutils as sax
 from pathlib import Path
 
-APP_ID = "BetterStock.POS"
-PROTOCOLO = "betterstock"
-ACCION_URL = "bs://alertas"
+from config import WINDOWS_APP_ID as APP_ID, WINDOWS_PROTOCOLO as PROTOCOLO, WINDOWS_SHORTCUT
+
+ACCION_URL = f"{PROTOCOLO}://alertas"
 _SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _REGISTRO_OK = False
 _REGISTRO_FALLIDO = False
@@ -49,9 +49,10 @@ def registrar_protocolo() -> None:
     import winreg
 
     base = winreg.HKEY_CURRENT_USER
+    ruta = rf"Software\Classes\{PROTOCOLO}"
     for subclave, valores in (
-        (r"Software\Classes\bs", (("", "URL: BetterStock"), ("URL Protocol", ""))),
-        (r"Software\Classes\bs\shell\open\command", (("", f'{_comando_exe()} "%1"'),)),
+        (ruta, (("", "URL: BetterStock"), ("URL Protocol", ""))),
+        (rf"{ruta}\shell\open\command", (("", f'{_comando_exe()} "%1"'),)),
     ):
         clave = winreg.CreateKeyEx(base, subclave, 0, winreg.KEY_SET_VALUE)
         try:
@@ -64,7 +65,7 @@ def registrar_protocolo() -> None:
 def _ruta_shortcut() -> Path:
     return (
         Path(os.environ.get("APPDATA", ""))
-        / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "BetterStock.lnk"
+        / "Microsoft" / "Windows" / "Start Menu" / "Programs" / WINDOWS_SHORTCUT
     )
 
 
@@ -140,7 +141,7 @@ def _leer_app_id() -> str:
         "$folder = (New-Object -ComObject Shell.Application).Namespace("
         + _ps_quote(carpeta)
         + ")\n"
-        "$item = $folder.ParseName('BetterStock.lnk')\n"
+        f"$item = $folder.ParseName({_ps_quote(WINDOWS_SHORTCUT)})\n"
         "if ($item) { $item.ExtendedProperty('System.AppUserModel.ID') }\n"
     )
     codificado = base64.b64encode(script.encode("utf-16le")).decode()
@@ -172,9 +173,6 @@ def mostrar_toast(titulo: str, mensaje: str, accion_texto: str = "Ver alertas") 
     if _REGISTRO_FALLIDO:
         raise RuntimeError("registro de app ya fallo en esta sesion")
     if not _REGISTRO_OK:
-        # Registrar por COM/PowerShell puede tardar segundos: nunca en el
-        # hilo de la UI. El llamador cae a la bandeja esta vez y la
-        # notificacion nativa llega a partir del registro completo.
         if not _REGISTRO_EN_CURSO:
             _REGISTRO_EN_CURSO = True
             threading.Thread(target=_registrar_en_segundo_plano, daemon=True).start()

@@ -32,17 +32,10 @@ def _aplicacion_viva(aplicacion_global, monkeypatch, tmp_path_factory):
     ruta_tmp = tmp_path_factory.mktemp("pref") / "preferencias.json"
     monkeypatch.setattr(preferencias, "ARCHIVO_PREFERENCIAS", ruta_tmp)
     monkeypatch.setattr(preferencias, "modo_oscuro", lambda ruta=None: False)
-    # Hashing a costo de producción (12) en cada alta de usuario domina varios
-    # tests de sesión; a costo 4 el roundtrip de verificar se ejercita igual.
     from models import usuario as usuario_modelo
 
     monkeypatch.setattr(usuario_modelo, "COSTOS_BCRYPT", 4)
     yield aplicacion_global
-    # Limpieza entre tests: sin esto, workers o widgets muertos de un test
-    # quedan registrados en el pool y en el styleSheetManager de Fluent, y
-    # el próximo cambio de tema (conftest o GestorTema) segfaultea al
-    # repintarlos. En serial el orden de archivos lo disimulaba; en paralelo
-    # (xdist) los workers agrupan otros archivos y el estado sucio aparece.
     from PyQt6 import sip
     from PyQt6.QtCore import QThreadPool
 

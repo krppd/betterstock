@@ -7,7 +7,15 @@ from PyQt6.QtGui import QIcon
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QDialog
 
-from config import DATA_DIR, OUTPUT_DIR, RECURSOS_DIR
+from config import (
+    DATA_DIR,
+    OUTPUT_DIR,
+    RECURSOS_DIR,
+    WINDOWS_APP_ID,
+    WINDOWS_PROTOCOLO,
+    WINDOWS_PROTOCOLO_ALIAS,
+    WINDOWS_SERVIDOR_LOCAL as _SERVIDOR_LOCAL,
+)
 from repositories.caja_movimiento_repositorio import CajaMovimientoRepositorio
 from repositories.categoria_repositorio import CategoriaRepositorio
 from repositories.cierre_repositorio import CierreRepositorio
@@ -42,12 +50,12 @@ from views.ventana_primer_usuario import VentanaPrimerUsuario
 from views.ventana_principal import VentanaPrincipal
 
 
-_SERVIDOR_LOCAL = "BetterStockPOS"
+_PREFIJOS_PROTOCOLO = (f"{WINDOWS_PROTOCOLO}://", f"{WINDOWS_PROTOCOLO_ALIAS}://")
 
 
 def _accion_desde_argumentos(argumentos: list[str]) -> str | None:
     for arg in argumentos:
-        if arg.startswith("bs://") or arg.startswith("betterstock://"):
+        if arg.startswith(_PREFIJOS_PROTOCOLO):
             destino = arg.split("://", 1)[1].strip("/")
             return destino or "activar"
     return None
@@ -61,7 +69,7 @@ class Aplicacion:
                 import ctypes
 
                 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-                    "BetterStock.POS"
+                    WINDOWS_APP_ID
                 )
             except Exception:
                 pass
@@ -69,8 +77,6 @@ class Aplicacion:
         self._accion_pendiente: str | None = _accion_desde_argumentos(argumentos)
         self._servidor_local: QLocalServer | None = None
         if self._detectar_instancia_previa():
-            # Segunda instancia: ya activo a la primera por socket; salir
-            # antes de inicializar repos y servicios.
             raise SystemExit(0)
         self._iniciar_servidor_local()
         _icono = RECURSOS_DIR / "icono.ico"
@@ -79,11 +85,7 @@ class Aplicacion:
         )
         aplicar_parches()
         if es_windows_10():
-            # Desde el arranque: login, primer usuario y configuracion
-            # inicial tambien son ventanas con marco nativo.
             instalar_filtro_titulo_oscuro()
-        # La escala debe quedar fija antes de crear ventanas: cambiar el QSS
-        # global con widgets vivos (login) hacía segfault en xcb.
         aplicar_escala(escala_modo_tactil())
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         self._gestor_tema = GestorTema(self._qt)
@@ -206,8 +208,6 @@ class Aplicacion:
                 return None
             usuario = self._autenticacion.usuario_actual
             if usuario is None:
-                # Aceptado sin sesion valida: no abrir la principal con
-                # usuario vacio (quedaria operativa sin identidad).
                 return None
             sesion = (usuario.nombre, usuario.permiso)
         return sesion

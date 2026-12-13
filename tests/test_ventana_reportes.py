@@ -52,8 +52,6 @@ def _click(campo, aplicacion) -> None:
 
 
 def test_el_calendario_esta_cerrado_hasta_que_se_usa(reportes):
-    # Sin popup interno: no hay calendario escondido listo para abrirse;
-    # el unico camino es el CalendarView de Fluent al hacer clic.
     assert not reportes.ui.dateDesde.calendarPopup()
     calendario = reportes.ui.dateDesde.calendarWidget()
     assert calendario is None or not calendario.isVisible()
@@ -77,8 +75,6 @@ def test_un_clic_en_el_campo_abre_el_calendario(reportes, aplicacion):
 
 
 def test_un_clic_fuera_del_texto_abre_el_calendario(reportes, aplicacion):
-    # El click en la flecha/borde del campo no pasa por el lineEdit:
-    # antes abria el popup interno, que elide los dias a «...».
     from PyQt6.QtCore import QTimer
     from qfluentwidgets.components.date_time.calendar_view import CalendarView
 

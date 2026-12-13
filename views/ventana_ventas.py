@@ -274,7 +274,6 @@ class VentanaVentas(QWidget, VentanaBase):
 
     def _repintar_tema(self) -> None:
         self.lblTotal.setStyleSheet(f"color: {color('exito')};")
-        # Sólo los comodines llevan color propio. No reconstruir la selección.
         alerta = QColor(color("alerta"))
         for fila in range(self.tblVentas.rowCount()):
             for columna in range(self.tblVentas.columnCount()):

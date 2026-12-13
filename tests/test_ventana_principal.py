@@ -114,7 +114,6 @@ def test_alternar_tema_aplica_modo(principal) -> None:
     principal._alternar_tema()
     QApplication.processEvents()
     assert isDarkTheme() != inicial
-    # Restaurar
     principal._alternar_tema()
     QApplication.processEvents()
 
@@ -133,8 +132,6 @@ def test_marcar_activa_ignora_rutas_invalidas_y_marca_las_validas(
 
 
 def test_marco_y_refuerzo_segun_el_sistema(principal) -> None:
-    # FluentWindow en Win10 y Win11: title bar propia (con el reloj),
-    # marco DWM reforzado por timer en ambas plataformas.
     from qfluentwidgets import FluentWindow
 
     principal.show()
@@ -149,8 +146,6 @@ def test_marco_y_refuerzo_segun_el_sistema(principal) -> None:
 
 
 def test_event_filter_ignora_eventos_de_qwindow(principal) -> None:
-    # El filtro recibe también eventos del QWindow nativo: isAncestorOf
-    # solo acepta QWidget y explotaba en cada release de botón derecho.
     from PyQt6.QtCore import QEvent, QPointF
     from PyQt6.QtGui import QMouseEvent, QWindow
 
@@ -209,7 +204,7 @@ def test_sector_icono_y_panel_de_alertas(principal) -> None:
 def test_atajos_de_funciones_terminan_en_f7(principal) -> None:
     teclas = {atajo.key().toString() for atajo in principal.findChildren(QShortcut)}
     assert {f"F{numero}" for numero in range(1, 8)} <= teclas
-    assert "F8" not in teclas  # Estadísticas es premium: vive solo en el release
+    assert "F8" not in teclas
     assert principal.navigationInterface.widget("clientes") is not None
 
 
@@ -266,7 +261,6 @@ def test_cobro_actualiza_una_sola_alerta_y_la_reposicion_la_retira(principal, mo
     for codigo in ("Yerba", "Mate"):
         ventas.ui.txtCodigoBarras.setText(codigo)
         ventas.agregar_producto()
-    # Inicio también consulta el stock en segundo plano. Medir solo el cobro.
     assert QThreadPool.globalInstance().waitForDone(3000)
     visitas = []
     consulta = stock.productos_criticos
@@ -282,7 +276,6 @@ def test_cobro_actualiza_una_sola_alerta_y_la_reposicion_la_retira(principal, mo
     host = principal._host_avisos()
     item, = host.cola.items
     assert [fila.nombre for fila in item.contenido._filas] == ["Mate", "Yerba"]
-    # Los avisos son solo lectura: ningún botón dentro del contenido.
     assert not item.contenido.findChildren(QPushButton)
     assert item.posicion == "top-right"
     principal.abrir_productos()
@@ -305,7 +298,6 @@ def test_cobro_actualiza_una_sola_alerta_y_la_reposicion_la_retira(principal, mo
 def test_alerta_relee_dashboard_y_productos_sin_reabrir_un_aviso_descartado(principal):
     from models.producto import Producto
 
-    # Otra conexión simula un cambio que no inició esta ventana.
     otro = ProductoRepositorio(principal._gestor_stock.repositorio_productos.ruta_archivo)
     otro.guardar(Producto(codigo="9002", nombre="Harina", stock_actual=1, stock_minimo=1))
     principal.abrir_productos()

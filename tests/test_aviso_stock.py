@@ -64,8 +64,6 @@ def test_el_aviso_no_ocupa_la_pantalla(aplicacion_global: QApplication) -> None:
         intro=TEXTO_ALERTA_STOCK,
     )
     QTest.qWait(400)
-    # La regla del producto es el 55% del alto del padre; un tope fijo
-    # en px depende de las metricas de la fuente (Geist en Win10).
     assert host.avisos[0].height() <= round(padre.height() * 0.55)
     host.cerrar()
     padre.close()

@@ -585,8 +585,6 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         self.btnRevocarCodigo.setEnabled(bool(codigos))
 
     def _pedir_etiqueta_supervisor(self) -> str | None:
-        # QDialog con marco nativo y controles Fluent tematizados, en vez
-        # de QInputDialog, cuya hoja no sigue el tema oscuro de la app.
         dialogo = QDialog(self)
         dialogo.setWindowTitle("Generar código")
         disposicion = QVBoxLayout(dialogo)
