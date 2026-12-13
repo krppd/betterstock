@@ -214,7 +214,6 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         self._aplicar_tema(preferencias.modo_oscuro())
         if es_windows_10():
             instalar_filtro_titulo_oscuro()
-            aplicar_titulo_oscuro_y_repintar(self, preferencias.modo_oscuro())
         self.setMinimumSize(round(980 * escala()), 650)
 
         self._preparar_reloj()
@@ -306,23 +305,29 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         self.titleBar.installEventFilter(self)
         for hijo in self.titleBar.findChildren(QWidget):
             hijo.installEventFilter(self)
+        self._timer_reloj = QtCore.QTimer(self)
+        self._timer_reloj.setSingleShot(True)
+        self._timer_reloj.setTimerType(Qt.TimerType.PreciseTimer)
+        self._timer_reloj.timeout.connect(self._actualizar_reloj)
         self._aplicar_visibilidad_reloj()
-        self._actualizar_reloj()
-        temporizador = QtCore.QTimer(self)
-        temporizador.setInterval(1000)
-        temporizador.timeout.connect(self._actualizar_reloj)
-        temporizador.start()
 
     def _repintar_reloj(self) -> None:
         self._reloj.setStyleSheet(f"color: {color('texto_secundario')}; padding-right: 8px;")
         self._repintar_panel_alertas()
 
     def _aplicar_visibilidad_reloj(self) -> None:
-        if hasattr(self, "_reloj"):
-            self._reloj.setVisible(preferencias.mostrar_reloj())
+        self._reloj.setVisible(preferencias.mostrar_reloj())
+        if self._reloj.isHidden():
+            self._timer_reloj.stop()
+        else:
+            self._actualizar_reloj()
 
     def _actualizar_reloj(self) -> None:
-        self._reloj.setText(QtCore.QDateTime.currentDateTime().toString("dd/MM/yyyy HH:mm"))
+        ahora = QtCore.QDateTime.currentDateTime()
+        self._reloj.setText(ahora.toString("dd/MM/yyyy HH:mm"))
+        if self._reloj.isVisible():
+            hora = ahora.time()
+            self._timer_reloj.start(60_000 - hora.second() * 1000 - hora.msec())
 
     @staticmethod
     def _crear_avatar_comercio(color_fondo: str = "#1E8149", tam: int = 64) -> QPixmap:
@@ -646,9 +651,15 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
 
     def showEvent(self, evento: QEvent) -> None:
         super().showEvent(evento)
+        if not self._reloj.isHidden():
+            self._actualizar_reloj()
         if isinstance(self, FluentWindow):
             self._aplicar_estilo_ventana()
             self._timer_refuerzo.start(120)
+
+    def hideEvent(self, evento: QEvent) -> None:
+        self._timer_reloj.stop()
+        super().hideEvent(evento)
 
     def changeEvent(self, evento: QEvent) -> None:
         super().changeEvent(evento)

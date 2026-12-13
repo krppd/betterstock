@@ -107,3 +107,38 @@ def test_acento_sistema_es_color_o_none() -> None:
 
     resultado = acento_sistema_win10()
     assert resultado is None or re.fullmatch(r"#[0-9A-Fa-f]{6}", resultado)
+
+
+def test_filtro_agrupa_por_ventana_y_omite_las_destruidas(aplicacion, monkeypatch):
+    from PyQt6 import sip
+    from PyQt6.QtCore import QEvent
+
+    filtro = estilo_ventana._FiltroTituloOscuro()
+    ventana, otra, descartada = QWidget(), QWidget(), QWidget()
+    ventana.show()
+    otra.show()
+    pendientes = []
+    repintados = []
+    monkeypatch.setattr(
+        estilo_ventana, "QTimer",
+        SimpleNamespace(singleShot=lambda ms, callback: pendientes.append(callback)),
+    )
+    monkeypatch.setattr(
+        estilo_ventana, "aplicar_titulo_oscuro_y_repintar",
+        lambda widget, oscuro: repintados.append(widget),
+    )
+    for widget in (ventana, otra, descartada):
+        filtro.eventFilter(widget, QEvent(QEvent.Type.Show))
+        filtro.eventFilter(widget, QEvent(QEvent.Type.WindowActivate))
+    sip.delete(descartada)
+    assert len(pendientes) == 3
+    for repintar in pendientes:
+        repintar()
+    assert len(repintados) == 2
+    assert set(repintados) == {ventana, otra}
+    filtro.eventFilter(ventana, QEvent(QEvent.Type.WindowActivate))
+    assert len(pendientes) == 4
+    pendientes[-1]()
+    assert repintados.count(ventana) == 2
+    otra.close()
+    ventana.close()

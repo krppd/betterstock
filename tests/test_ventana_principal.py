@@ -388,3 +388,29 @@ def test_alerta_combina_el_limite_de_stock_y_el_espacio_tactil(principal, monkey
     nuevo, = host.cola.items
     assert nuevo.id == item.id
     comprobar_aviso(nuevo, 21, 200)
+
+
+def test_reloj_se_alinea_al_minuto_y_se_detiene_al_ocultarse(principal, monkeypatch):
+    from PyQt6 import QtCore
+
+    from services import preferencias
+
+    monkeypatch.setattr(preferencias, "mostrar_reloj", lambda: True)
+    principal._aplicar_visibilidad_reloj()
+    reloj = principal._timer_reloj
+    assert not reloj.isActive()
+    principal.show()
+    assert reloj.isActive() and reloj.isSingleShot()
+    ahora = QtCore.QDateTime.fromString("16/11/2026 23:59:46.250", "dd/MM/yyyy HH:mm:ss.zzz")
+    with monkeypatch.context() as parche:
+        parche.setattr(QtCore.QDateTime, "currentDateTime", lambda: ahora)
+        principal._actualizar_reloj()
+    assert principal._reloj.text() == "16/11/2026 23:59"
+    assert reloj.interval() == 13_750
+    principal.hide()
+    assert not reloj.isActive()
+    principal.show()
+    assert reloj.isActive()
+    monkeypatch.setattr(preferencias, "mostrar_reloj", lambda: False)
+    principal._aplicar_visibilidad_reloj()
+    assert not reloj.isActive()

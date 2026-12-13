@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import sys
 
+from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QObject, QTimer
 from PyQt6.QtWidgets import QApplication, QWidget
 
@@ -178,17 +179,28 @@ def asegurar_menu_sistema(ventana: QWidget) -> bool:
 class _FiltroTituloOscuro(QObject):
     """Aplica el título según el tema a cada ventana que se muestra."""
 
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._pendientes: set[QWidget] = set()
+
     def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - API de Qt
         if (
             evento.type() in (QEvent.Type.Show, QEvent.Type.WindowActivate)
             and isinstance(objeto, QWidget)
             and objeto.isWindow()
+            and objeto not in self._pendientes
         ):
-            from qfluentwidgets import isDarkTheme
+            self._pendientes.add(objeto)
 
-            QTimer.singleShot(
-                0, lambda w=objeto: aplicar_titulo_oscuro_y_repintar(w, isDarkTheme())
-            )
+            def repintar() -> None:
+                self._pendientes.discard(objeto)
+                if sip.isdeleted(objeto) or not objeto.isVisible():
+                    return
+                from qfluentwidgets import isDarkTheme
+
+                aplicar_titulo_oscuro_y_repintar(objeto, isDarkTheme())
+
+            QTimer.singleShot(0, repintar)
         return False
 
 
