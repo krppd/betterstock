@@ -9,7 +9,7 @@ BASE_DIR: Path = Path(__file__).resolve().parent
 RECURSOS_DIR: Path = BASE_DIR / "Recursos"
 """Carpeta de imágenes y del archivo de recursos de Qt (sólo lectura)."""
 
-APP_VERSION: str = "1.0.4"
+APP_VERSION: str = "1.0.5"
 """Versión de la app."""
 
 WINDOWS_APP_ID = "BetterStock.POS"
