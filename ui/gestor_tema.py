@@ -108,10 +108,11 @@ class GestorTema:
             self._escala = escala
         acento = estilos.acento_sistema_win10() or estilos.color_fluent(oscuro)
         familia = estilos._cargar_fuentes()
-        self._fijar_qconfig(oscuro, familia)
+        self._fijar_qconfig(oscuro, familia, acento)
         clave = (bool(oscuro), escala, acento, familia)
         if clave != self._clave:
-            estilos._asegurar_estilo(self._qt)
+            if self._clave is None:
+                estilos._asegurar_estilo(self._qt)
             self._qt.setPalette(estilos.paleta(oscuro))
             self._qt.setStyleSheet(self._hoja_maestra(oscuro, escala, acento, familia))
             self._qt.setFont(estilos.fuente(
@@ -127,7 +128,9 @@ class GestorTema:
                 f"widget.setStyleSheet={_contadores['widget']} "
                 f"app.setStyleSheet={_contadores['global']}")
 
-    def _fijar_qconfig(self, oscuro: bool, familia: str = "") -> None:
+    def _fijar_qconfig(
+        self, oscuro: bool, familia: str = "", acento: str | None = None
+    ) -> None:
         """Actualiza el estado de Fluent sin disparar el sweep de updateStyleSheet."""
         from ui import estilos
 
@@ -143,7 +146,7 @@ class GestorTema:
                 setTheme(tema, save=False)
             except (AttributeError, TypeError, ValueError, RuntimeError):
                 pass
-        estilos.aplicar_color_fluent(oscuro=oscuro)
+        estilos.aplicar_color_fluent(oscuro=oscuro, acento=acento)
         if familia:
             try:
                 from qfluentwidgets import qconfig
@@ -245,12 +248,15 @@ def _vigilar_estilo_propio(widget: QWidget) -> bool:
 
 def _refrescar_botones(tema: Theme) -> None:
     """Re-renderiza el QSS Fluent de cada botón; globalizarlo con botones vivos crashea."""
+    hoja = None
     for widget in list(_botones):
         if sip.isdeleted(widget):
             _botones.discard(widget)
             continue
         try:
-            widget.setStyleSheet(getStyleSheet(FluentStyleSheet.BUTTON, tema))
+            if hoja is None:
+                hoja = getStyleSheet(FluentStyleSheet.BUTTON, tema)
+            widget.setStyleSheet(hoja)
         except RuntimeError:
             _botones.discard(widget)
 

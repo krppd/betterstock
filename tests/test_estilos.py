@@ -111,3 +111,42 @@ def test_obtener_gestor_tarde_no_reaplica_la_hoja_global(monkeypatch) -> None:
         assert contador["global"] == 0
     finally:
         widget.deleteLater()
+
+
+def test_cambio_de_tema_reutiliza_estilo_y_hoja_de_botones(monkeypatch):
+    from unittest.mock import Mock
+
+    from PyQt6 import sip
+    from qfluentwidgets import PrimaryPushButton, PushButton, Theme, qconfig
+
+    from ui import estilos, gestor_tema
+
+    gestor = _gestor_limpio()
+    botones = [PushButton(), PrimaryPushButton()]
+    eliminado = PushButton()
+    sip.delete(eliminado)
+    estilo = Mock(wraps=estilos._asegurar_estilo)
+    original_acento = qconfig.get(qconfig.themeColor).name()
+    acento = Mock()
+    original = gestor_tema.getStyleSheet
+    hojas = Mock(wraps=original)
+    monkeypatch.setattr(estilos, "_asegurar_estilo", estilo)
+    monkeypatch.setattr(estilos, "acento_sistema_win10", acento)
+    monkeypatch.setattr(gestor_tema, "getStyleSheet", hojas)
+
+    for oscuro, tema in [(True, Theme.DARK), (False, Theme.LIGHT)]:
+        acento.return_value = "#3366ad" if oscuro else original_acento
+        gestor.aplicar(oscuro)
+        acento.assert_called_once_with()
+        acento.reset_mock()
+        estilo.assert_not_called()
+        assert qconfig.theme == tema
+        assert qconfig.get(qconfig.themeColor).name() == acento.return_value
+        assert qconfig.get(qconfig.fontFamilies)[0] == estilos.FAMILIA_FUENTE
+        assert eliminado not in gestor_tema._botones
+        assert eliminado not in gestor_tema._vigilados
+        boton = gestor_tema.FluentStyleSheet.BUTTON
+        assert sum(llamada.args[0] is boton for llamada in hojas.call_args_list) == 1
+        hojas.reset_mock()
+        esperada = original(boton, tema)
+        assert all(widget.styleSheet() == esperada for widget in botones)

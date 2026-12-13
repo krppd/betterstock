@@ -293,7 +293,9 @@ def _tema_oscuro() -> bool:
         return False
 
 
-def aplicar_color_fluent(qt: QApplication | None = None, oscuro: bool | None = None) -> None:
+def aplicar_color_fluent(
+    qt: QApplication | None = None, oscuro: bool | None = None, *, acento: str | None = None
+) -> None:
     """Fija el verde de la marca como color de acento de PyQt-Fluent-Widgets.
 
     La librería usa #009faa (celeste) por defecto para botones primarios,
@@ -305,7 +307,7 @@ def aplicar_color_fluent(qt: QApplication | None = None, oscuro: bool | None = N
         from qfluentwidgets import qconfig, setThemeColor
     except ImportError:
         return
-    color = acento_sistema_win10() or color_fluent(oscuro)
+    color = acento or acento_sistema_win10() or color_fluent(oscuro)
     try:
         actual = qconfig.get(qconfig.themeColor)
         if actual is not None and QColor(actual).name() == QColor(color).name():
