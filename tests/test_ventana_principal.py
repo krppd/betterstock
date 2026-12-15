@@ -183,7 +183,7 @@ def test_click_en_bandeja_abre_alertas(principal, monkeypatch) -> None:
     assert abiertas == [True]
 
 
-def test_sector_icono_y_panel_de_alertas(principal) -> None:
+def test_sector_por_defecto_y_panel_de_alertas(principal) -> None:
     principal.show()
     QApplication.processEvents()
     principal._refrescar_sector_notificaciones(2)
@@ -199,6 +199,37 @@ def test_sector_icono_y_panel_de_alertas(principal) -> None:
 
     principal._refrescar_sector_notificaciones(0)
     assert not principal._btn_sector.isVisible()
+
+
+def test_sector_relee_la_preferencia_y_cierra_el_panel(principal):
+    from services import preferencias
+
+    principal.show()
+    QApplication.processEvents()
+    for modo, visible, texto in (("texto", True, "2"), ("icono", True, ""), ("oculto", False, "")):
+        assert preferencias.guardar_sector_notificaciones_barra(modo)
+        principal._refrescar_sector_notificaciones(2)
+        assert principal._btn_sector.isVisible() is visible
+        assert principal._btn_sector.text() == texto
+        if modo == "icono":
+            principal._btn_sector.click()
+            assert principal._panel_alertas.isVisible()
+    assert principal._panel_alertas.isHidden()
+
+
+def test_sector_oculto_mantiene_avisos_y_notificaciones(principal, monkeypatch):
+    from models.producto import Producto
+    from services import preferencias
+
+    assert preferencias.guardar_sector_notificaciones_barra("oculto")
+    critico = Producto(codigo="1", nombre="Café", stock_minimo=3)
+    monkeypatch.setattr(principal._gestor_stock, "productos_criticos", lambda: [critico])
+    nativas = []
+    monkeypatch.setattr(principal, "_mostrar_notificacion_nativa", lambda *args: nativas.append(args))
+    principal.verificar_alertas()
+    assert principal._btn_sector.isHidden()
+    assert len(principal._host_avisos().cola.items) == 1
+    assert len(nativas) == 1 and "Café" in nativas[0][1]
 
 
 def test_atajos_de_funciones_terminan_en_f7(principal) -> None:

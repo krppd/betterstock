@@ -54,11 +54,19 @@ def test_titulo_oscuro_no_tumba_la_app_sin_windows(aplicacion: QApplication) -> 
         assert resultado is False
 
 
-def test_filtro_de_titulo_se_instala_una_sola_vez(aplicacion: QApplication) -> None:
+def test_filtro_de_titulo_se_instala_una_sola_vez(aplicacion: QApplication, monkeypatch) -> None:
+    monkeypatch.setattr(estilo_ventana, "sys", SimpleNamespace(platform="win32"))
     instalar_filtro_titulo_oscuro()
     primero = aplicacion._bt_filtro_titulo
     instalar_filtro_titulo_oscuro()
     assert aplicacion._bt_filtro_titulo is primero
+
+
+def test_filtro_no_se_instala_fuera_de_windows(aplicacion: QApplication, monkeypatch) -> None:
+    monkeypatch.setattr(estilo_ventana, "sys", SimpleNamespace(platform="linux"))
+    antes = getattr(aplicacion, "_bt_filtro_titulo", None)
+    instalar_filtro_titulo_oscuro()
+    assert getattr(aplicacion, "_bt_filtro_titulo", None) is antes
 
 
 def test_el_filtro_tolera_window_activate(aplicacion: QApplication) -> None:

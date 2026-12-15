@@ -212,8 +212,7 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         if isinstance(self, FluentWindow):
             self.setCustomBackgroundColor(QColor("#f8f9fa"), QColor("#181818"))
         self._aplicar_tema(preferencias.modo_oscuro())
-        if es_windows_10():
-            instalar_filtro_titulo_oscuro()
+        instalar_filtro_titulo_oscuro()
         self.setMinimumSize(round(980 * escala()), 650)
 
         self._preparar_reloj()
@@ -726,10 +725,13 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
     def _refrescar_sector_notificaciones(self, criticos: int) -> None:
         if not hasattr(self, "_btn_sector"):
             return
-        self._btn_sector.setVisible(criticos > 0)
-        if criticos > 0:
-            self._btn_sector.setText(str(criticos))
-        if criticos == 0 and hasattr(self, "_panel_alertas"):
+        modo = preferencias.sector_notificaciones_barra()
+        visible = criticos > 0 and modo != preferencias.SECTOR_NOTIFICACIONES_OCULTO
+        self._btn_sector.setVisible(visible)
+        self._btn_sector.setText(
+            str(criticos) if visible and modo == preferencias.SECTOR_NOTIFICACIONES_TEXTO else ""
+        )
+        if not visible and hasattr(self, "_panel_alertas"):
             self._panel_alertas.hide()
 
     def _repintar_panel_alertas(self) -> None:

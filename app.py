@@ -42,7 +42,7 @@ from services.preferencias import ESCALA_NORMAL, escala_modo_tactil
 from ui.compat_fluent import aplicar_parches
 from ui.estilos import aplicar_escala, escala
 from ui.gestor_tema import GestorTema
-from ui.estilo_ventana import es_windows_10, instalar_filtro_titulo_oscuro
+from ui.estilo_ventana import instalar_filtro_titulo_oscuro
 from ui.scroll_suave import instalar_scroll_suave
 from views.ventana_configuracion import VentanaConfiguracion
 from views.ventana_login import VentanaLogin
@@ -84,8 +84,7 @@ class Aplicacion:
             QIcon(str(_icono if _icono.exists() else RECURSOS_DIR / "logo_u.png"))
         )
         aplicar_parches()
-        if es_windows_10():
-            instalar_filtro_titulo_oscuro()
+        instalar_filtro_titulo_oscuro()
         aplicar_escala(escala_modo_tactil())
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         self._gestor_tema = GestorTema(self._qt)

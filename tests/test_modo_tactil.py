@@ -204,6 +204,8 @@ def test_preferencia_notificaciones_nativas_persistencia(tmp_path) -> None:
 
 def test_preferencia_sector_notificaciones_persistencia(tmp_path) -> None:
     ruta = tmp_path / "preferencias.json"
+    assert preferencias.sector_notificaciones_barra(ruta) == "texto"
+    assert preferencias.guardar_sector_notificaciones_barra("icono", ruta) is True
     assert preferencias.sector_notificaciones_barra(ruta) == "icono"
     assert preferencias.guardar_sector_notificaciones_barra("texto", ruta) is True
     assert preferencias.sector_notificaciones_barra(ruta) == "texto"

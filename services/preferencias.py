@@ -128,7 +128,7 @@ def guardar_notificaciones_nativas(activo: bool, ruta: Path | None = None) -> bo
 
 def sector_notificaciones_barra(ruta: Path | None = None) -> str:
     valor = str(leer(ruta).get(CLAVE_SECTOR_NOTIFICACIONES, ""))
-    return valor if valor in SECTORES_NOTIFICACIONES else SECTOR_NOTIFICACIONES_ICONO
+    return valor if valor in SECTORES_NOTIFICACIONES else SECTOR_NOTIFICACIONES_TEXTO
 
 
 def guardar_sector_notificaciones_barra(valor: str, ruta: Path | None = None) -> bool:

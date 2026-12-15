@@ -206,6 +206,8 @@ class _FiltroTituloOscuro(QObject):
 
 def instalar_filtro_titulo_oscuro() -> None:
     """Instala el filtro una sola vez en la aplicación."""
+    if sys.platform != "win32":
+        return
     aplicacion = QApplication.instance()
     if aplicacion is None or getattr(aplicacion, "_bt_filtro_titulo", None) is not None:
         return
