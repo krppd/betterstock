@@ -76,6 +76,9 @@ def tokens_variante(
         bg = str(tint.get("bg") or bg)
         fg = str(tint.get("fg") or fg)
     borde = "rgba(255, 255, 255, 0.16)" if oscuro else "rgba(0, 0, 0, 0.10)"
+    if variante != "neutral":
+        acento = _color_css(fg, QColor(paleta[variante][1]))
+        borde = f"rgba({acento.red()}, {acento.green()}, {acento.blue()}, 0.32)"
     return {"bg": bg, "fg": fg, "borde": borde}
 
 def dibujar_sombra_suave(
@@ -546,6 +549,9 @@ class Aviso(QWidget):
         )
         if self._shell.pos() != destino:
             self._shell.move(destino)
+
+    def repintar_tema(self) -> None:
+        self.aplicar_estilo(self._tipo, tint=self._tint)
 
     def aplicar_estilo(
         self,

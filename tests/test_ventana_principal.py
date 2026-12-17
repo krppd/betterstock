@@ -201,6 +201,35 @@ def test_sector_por_defecto_y_panel_de_alertas(principal) -> None:
     assert not principal._btn_sector.isVisible()
 
 
+def test_panel_de_alertas_muestra_tarjetas_diferenciadas(principal, monkeypatch):
+    from models.producto import Producto
+    from ui.widgets.toast import Aviso
+
+    criticos = [
+        Producto(codigo=str(numero), nombre=f"Producto {numero}", stock_actual=numero, stock_minimo=8)
+        for numero in range(6)
+    ]
+    monkeypatch.setattr(principal._gestor_stock, "productos_criticos", lambda: criticos)
+    principal._mostrar_panel_alertas()
+
+    layout = principal._panel_filas_layout
+    tarjetas = [layout.itemAt(indice).widget() for indice in range(5)]
+    assert all(isinstance(tarjeta, Aviso) for tarjeta in tarjetas)
+    assert [tarjeta._tipo for tarjeta in tarjetas] == ["warning", "info", "info", "info", "info"]
+    assert tarjetas[0]._tokens["borde"] != tarjetas[1]._tokens["borde"]
+    assert layout.spacing() == 8
+    assert layout.count() == 6
+    assert layout.itemAt(5).widget().text() == "+1 más…"
+    principal._repintar_panel_alertas()
+    assert tarjetas[0]._tipo == "warning"
+    assert tarjetas[1]._tipo == "info"
+    destino = []
+    monkeypatch.setattr(principal, "abrir_alertas", lambda: destino.append("F3"))
+    principal._panel_alertas.layout().itemAt(2).widget().click()
+    assert destino == ["F3"]
+    assert principal._panel_alertas.isHidden()
+
+
 def test_sector_relee_la_preferencia_y_cierra_el_panel(principal):
     from services import preferencias
 
@@ -247,10 +276,18 @@ def test_ver_mas_del_dashboard_muestra_mas_funciones(principal, monkeypatch) -> 
 
     principal._dashboard.solicitar_ver_ventas.emit()
     principal._dashboard.solicitar_ver_ranking.emit()
+    pagina = principal.stackedWidget.currentWidget()
+    cantidad = principal.stackedWidget.count()
+    asistente = principal.navigationInterface.widget("asistente")
+    assert asistente is not None
+    asistente.clicked.emit(True)
 
-    assert len(avisos) == 2
-    assert all(titulo == "Más funciones" for titulo, _ in avisos)
-    assert "sitio web oficial" in avisos[0][1]
+    assert avisos == [(
+        "Más funciones",
+        "Para conocer más funciones, consulte el sitio web oficial de BetterStock.",
+    )] * 3
+    assert principal.stackedWidget.currentWidget() is pagina
+    assert principal.stackedWidget.count() == cantidad
 
 
 

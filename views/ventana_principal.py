@@ -78,7 +78,7 @@ from ui.estilos import (
 )
 from ui.fluent import color, conectar_tema
 from ui.gestor_tema import obtener_gestor
-from ui.widgets.toast import ContenidoAviso, Fila
+from ui.widgets.toast import Aviso, ContenidoAviso, Fila
 from utils.formato import formatear_cantidad
 from views.ventana_alertas import VentanaAlertas
 from views.ventana_base import VentanaBase
@@ -434,6 +434,15 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         )
 
         self.navigationInterface.addItem(
+            "asistente",
+            FIF.MESSAGE,
+            "Asistente",
+            self._mostrar_mas_funciones,
+            selectable=False,
+            position=NavigationItemPosition.SCROLL,
+        )
+
+        self.navigationInterface.addItem(
             "theme",
             FIF.BRIGHTNESS,
             "Modo claro" if isDarkTheme() else "Modo oscuro",
@@ -741,6 +750,8 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
                 f"QFrame#panelAlertas {{ background-color: {color('fondo')}; "
                 f"border: 1px solid {color('borde')}; border-radius: 10px; }}"
             )
+            for aviso in self._panel_filas.findChildren(Aviso):
+                aviso.repintar_tema()
 
     def _mostrar_panel_alertas(self) -> None:
         panel = getattr(self, "_panel_alertas", None)
@@ -760,7 +771,7 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
             self._panel_filas = QWidget(panel)
             self._panel_filas_layout = QVBoxLayout(self._panel_filas)
             self._panel_filas_layout.setContentsMargins(0, 0, 0, 0)
-            self._panel_filas_layout.setSpacing(4)
+            self._panel_filas_layout.setSpacing(8)
             disp.addWidget(self._panel_filas)
             ver_todas = _BotonFluent("Ver todas las alertas", panel)
             ver_todas.clicked.connect(self._al_ver_todas_alertas)
@@ -792,16 +803,25 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
             lay.addWidget(
                 QLabel("Sin productos en stock crítico", self._panel_filas))
             return
-        for p in criticos[:8]:
-            etiqueta = QLabel(
-                f"• {p.nombre} — stock {formatear_cantidad(p.stock_actual)}"
-                f" · mínimo {formatear_cantidad(p.stock_minimo)}",
-                self._panel_filas,
-            )
-            etiqueta.setWordWrap(True)
-            lay.addWidget(etiqueta)
-        if len(criticos) > 8:
-            lay.addWidget(QLabel(f"+{len(criticos) - 8} más…", self._panel_filas))
+        filas = self.armar_filas_stock(criticos, 5, incluir_resumen=False)
+        for fila in filas:
+            aviso = Aviso(self._panel_filas)
+            tipo = "warning" if fila.critico else "info"
+            aviso.setFixedWidth(self._panel_alertas.width() - 28)
+            aviso.preparar({
+                "titulo": fila.nombre,
+                "mensaje": fila.badge,
+                "tipo": tipo,
+                "icono": tipo,
+                "closable": False,
+            })
+            aviso.set_reduced_motion(True)
+            aviso.show()
+            lay.addWidget(aviso)
+        if omitidas := len(criticos) - len(filas):
+            resumen = QLabel(f"+{omitidas} más…", self._panel_filas)
+            resumen.setStyleSheet(f"color: {color('texto_secundario')};")
+            lay.addWidget(resumen)
 
     def _al_ver_todas_alertas(self) -> None:
         if hasattr(self, "_panel_alertas"):
