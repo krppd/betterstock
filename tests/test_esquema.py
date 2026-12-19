@@ -8,6 +8,7 @@ COLUMNAS_PRODUCTOS = (
     "codigo", "codigo_barras", "nombre", "categoria", "unidad_medida", "precio_costo",
     "precio_venta", "stock_actual", "stock_minimo", "alicuota_iva",
     "precio_oferta", "promo_cantidad", "promo_precio", "fecha_vencimiento",
+    "identidad_lotes",
 )
 
 COLUMNAS_USUARIOS = ("usuario", "password_hash", "permiso", "permisos_extra")

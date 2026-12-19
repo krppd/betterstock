@@ -4,6 +4,8 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from repositories.esquema_lotes import preparar_lotes
+
 DB_NOMBRE = "betterstock.db"
 
 ESQUEMA = """CREATE TABLE IF NOT EXISTS productos(codigo TEXT PRIMARY KEY, codigo_barras TEXT DEFAULT '', nombre TEXT NOT NULL, categoria TEXT DEFAULT '', unidad_medida TEXT DEFAULT '', precio_costo REAL DEFAULT 0, precio_venta REAL DEFAULT 0, stock_actual INTEGER DEFAULT 0, stock_minimo INTEGER DEFAULT 0, alicuota_iva REAL DEFAULT 21.0, precio_oferta REAL DEFAULT 0, promo_cantidad INTEGER DEFAULT 0, promo_precio REAL DEFAULT 0, fecha_vencimiento TEXT DEFAULT '');
@@ -115,6 +117,15 @@ def conectar(origen: str | Path) -> sqlite3.Connection:
     conexion.execute("PRAGMA journal_mode=WAL")
     version = conexion.execute("PRAGMA user_version").fetchone()[0]
     inicializar = version < VERSION_ESQUEMA
+    existente = conexion.execute(
+        "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='productos'"
+    ).fetchone() is not None
+    if existente:
+        try:
+            preparar_lotes(conexion, ruta, respaldar=True)
+        except BaseException:
+            conexion.close()
+            raise
     if inicializar:
         conexion.executescript(ESQUEMA)
 
@@ -129,6 +140,12 @@ def conectar(origen: str | Path) -> sqlite3.Connection:
         conexion.executescript(INDICES)
         conexion.execute(f"PRAGMA user_version = {VERSION_ESQUEMA}")
         conexion.commit()
+    if not existente:
+        try:
+            preparar_lotes(conexion, ruta, respaldar=False)
+        except BaseException:
+            conexion.close()
+            raise
     return conexion
 
 
