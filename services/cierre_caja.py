@@ -1,23 +1,17 @@
 
 from __future__ import annotations
 
-import logging
 import sys
 import warnings
 from datetime import date
 from pathlib import Path
 
-from models.cierre import Cierre, CierreRegistrado, ResumenMedios
-from models.medio_pago import MEDIOS, es_efectivo
-from models.venta_registrada import leer_pagos
+from models.cierre import Cierre, CierreRegistrado
 from repositories.cierre_repositorio import CierreRepositorio
-from repositories.sqlite import conectar, ruta_db
+from services import arqueo
 from services.backup import ServicioBackup
 from services.estadisticas_ventas import EstadisticasVentas
-from services.gestor_fiado import GestorFiado
 from utils.formato import diferencia as diferencia_montos
-
-logger = logging.getLogger(__name__)
 
 
 class ErrorCierre(ValueError):
@@ -29,11 +23,10 @@ class ServicioCierre:
     CANTIDAD_BACKUPS = 15
 
     def __init__(self, estadisticas: EstadisticasVentas, cierres: CierreRepositorio,
-                 fiado: GestorFiado | None = None, backup: ServicioBackup | None = None,
+                 backup: ServicioBackup | None = None,
                  caja=None) -> None:
         self._estadisticas = estadisticas
         self._cierres = cierres
-        self._fiado = fiado
         self._backup = backup if backup is not None else ServicioBackup()
         self._caja = caja
         self.ultimo_backup: Path | None = None
@@ -54,83 +47,18 @@ class ServicioCierre:
 
     def arqueo(self, dia: date) -> Cierre:
         ventas = [v for v in self._estadisticas.ventas_del_dia(dia) if not v.anulada]
-        medios = ResumenMedios()
-        for venta in ventas:
-            medios.sumar(venta)
-        ventas_efectivo = medios.efectivo
-
-        cobros_fiado_efectivo = 0.0
-        if self._fiado is not None:
-            validos = {codigo for _, codigo in MEDIOS}
-            for pago in self._fiado.pagos_del_dia(dia):
-                if pago.medio in validos:
-                    medios.sumar_ingreso(pago.medio, pago.importe)
-                    if pago.medio == "efectivo":
-                        cobros_fiado_efectivo += pago.importe
-
-        egresos = 0.0
-        ingresos = 0.0
-        if self._caja is not None:
-            movimientos = [m for m in self._caja.listar_del_dia(dia) if not m.anulado]
-            for m in movimientos:
-                if m.es_egreso:
-                    egresos += m.importe
-                elif m.es_ingreso:
-                    ingresos += m.importe
-
-            if egresos > 0:
-                medios.restar_egreso("efectivo", egresos)
-            if ingresos > 0:
-                medios.sumar_ingreso("efectivo", ingresos)
-
-        devoluciones_total = 0.0
-        devoluciones_efectivo = 0.0
-        try:
-            conexion = conectar(ruta_db(self._cierres.ruta_archivo))
-            try:
-                filas = conexion.execute(
-                    """
-                    SELECT d.id, d.total, v.medio_pago, v.pagos
-                    FROM devoluciones d
-                    JOIN ventas v ON v.id = d.venta_id
-                    WHERE d.anulada = 0 AND d.fecha = ?
-                    """,
-                    (dia.strftime("%Y-%m-%d"),),
-                ).fetchall()
-                for fila in filas:
-                    tot = float(fila["total"])
-                    devoluciones_total += tot
-                    medio = fila["medio_pago"] or ""
-                    pagos = fila["pagos"] or ""
-                    if es_efectivo(medio):
-                        devoluciones_efectivo += tot
-                    elif medio == "mixto":
-                        pagado_cash = sum(
-                            p.importe for p in leer_pagos(pagos) if es_efectivo(p.medio)
-                        )
-                        devoluciones_efectivo += min(tot, pagado_cash)
-            finally:
-                conexion.close()
-        except Exception:
-            logger.warning(
-                "No se pudieron leer las devoluciones para el arqueo: %s",
-                sys.exc_info()[1],
-            )
-
-        if devoluciones_efectivo > 0:
-            medios.restar_egreso("efectivo", devoluciones_efectivo)
-
-        efectivo = medios.efectivo
+        movimientos = self._caja.listar_del_dia(dia) if self._caja else []
+        devoluciones = arqueo.devoluciones(self._cierres.ruta_archivo, dia, dia)
+        resumen = arqueo.calcular(ventas, movimientos, devoluciones)
         return Cierre(
             fecha=dia,
-            esperado_por_medio=medios,
-            efectivo_declarado=efectivo,
+            esperado_por_medio=resumen.medios,
+            efectivo_declarado=resumen.medios.efectivo,
             cantidad_ventas=len(ventas),
-            ventas_efectivo=ventas_efectivo,
-            cobros_fiado_efectivo=cobros_fiado_efectivo,
-            egresos=egresos,
-            ingresos=ingresos,
-            devoluciones_total=devoluciones_total,
+            ventas_efectivo=resumen.ventas_efectivo,
+            egresos=resumen.egresos,
+            ingresos=resumen.ingresos,
+            devoluciones_total=resumen.devoluciones,
         )
 
     def cerrar(self, dia: date, efectivo_declarado: float, notas: str = "",

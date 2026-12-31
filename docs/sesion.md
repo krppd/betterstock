@@ -6,8 +6,13 @@ user's computer: no server, license or activation is required.
 ## What it includes
 
 - Full point of sale: products, sales and cash register, split payments, customers,
-  store credit (fiados), movements, stock counts, statistics, CSV import,
-  ticket printing, local backup and cash shifts.
+  movements, stock counts, statistics, CSV import, ticket printing, local backup
+  and cash shifts.
+- Customer profiles keep their fiscal data, but fiados and current accounts belong
+  to BetterStock Mensual. Historical fiado records stay readable and are blocked
+  before any write; no new debt sales or account payments are offered here.
+- The shared Rust/PyO3 core (`bst_core`) accelerates calculations and transactions;
+  source runs can fall back to Python, while packaged binaries require it.
 - A single administrator user, created on the first run, who can change their own
   password.
 - Movement filtering by reason, including the history of each stock count.
@@ -15,6 +20,9 @@ user's computer: no server, license or activation is required.
 
 ## What it does not include
 
+- Fiados and current accounts: they moved to BetterStock Mensual. Historical
+  records remain stored and readable, but writes that alter their debt are
+  blocked before touching the database.
 - Electronic invoicing (ARCA): there is no assistant, issuing, CAE or fiscal QR.
 - Expiration alerts: the code is in the application, but the table that lists the
   expired products stays hidden in this edition.

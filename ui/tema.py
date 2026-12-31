@@ -194,7 +194,6 @@ BOTONES_PRIMARIOS = (
     "btnCobrar",
     "btnGuardar",
     "btnIngresar",
-    "btnPago",
     "btnCerrarCaja",
     "btnRegistrar",
     "btnGuardarToken",

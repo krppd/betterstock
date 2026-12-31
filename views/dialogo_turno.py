@@ -92,7 +92,6 @@ class DialogoCerrarTurno(QDialog, VentanaBase):
     def __init__(self, efectivo_esperado: float, fondo_inicial: float,
                  efectivo_ventas: float, parent: QWidget | None = None,
                  egresos: float = 0.0, ingresos: float = 0.0,
-                 cobros_fiado: float = 0.0,
                  devoluciones_total: float = 0.0) -> None:
         super().__init__(parent)
         self._efectivo_esperado = efectivo_esperado
@@ -104,7 +103,7 @@ class DialogoCerrarTurno(QDialog, VentanaBase):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
         layout.addWidget(self._armar_resumen(
-            fondo_inicial, efectivo_ventas, egresos, ingresos, cobros_fiado,
+            fondo_inicial, efectivo_ventas, egresos, ingresos,
             devoluciones_total))
         layout.addLayout(self._armar_formulario())
         self.lblDiferencia = BodyLabel("", self)
@@ -117,14 +116,12 @@ class DialogoCerrarTurno(QDialog, VentanaBase):
 
     def _armar_resumen(self, fondo_inicial: float,
                        efectivo_ventas: float, egresos: float = 0.0,
-                       ingresos: float = 0.0, cobros_fiado: float = 0.0,
+                       ingresos: float = 0.0,
                        devoluciones_total: float = 0.0) -> BodyLabel:
         lineas = [f"Fondo inicial: {formatear_dinero(fondo_inicial)}"]
-        if egresos > 0 or ingresos > 0 or cobros_fiado > 0 or devoluciones_total > 0:
+        if egresos > 0 or ingresos > 0 or devoluciones_total > 0:
             if efectivo_ventas > 0:
                 lineas.append(f"Ventas en efectivo: {formatear_dinero(efectivo_ventas)}")
-            if cobros_fiado > 0:
-                lineas.append(f"Cobros fiado: {formatear_dinero(cobros_fiado)}")
             if devoluciones_total > 0:
                 lineas.append(f"Devoluciones del día: {formatear_dinero(devoluciones_total)}")
             if egresos > 0:

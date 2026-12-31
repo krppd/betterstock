@@ -196,7 +196,6 @@ class SeccionTurnos(SimpleCardWidget, VentanaBase):
             arqueo.efectivo_esperado, turno.fondo_inicial,
             arqueo.efectivo_ventas, self,
             egresos=arqueo.egresos, ingresos=arqueo.ingresos,
-            cobros_fiado=arqueo.cobros_fiado,
             devoluciones_total=arqueo.devoluciones_total)
         if dialogo.exec() != QDialog.DialogCode.Accepted:
             return

@@ -18,7 +18,6 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from models.medio_pago import METODO_MP, METODO_TRANSFERENCIA
 from models.venta_registrada import PagoVenta
 from services.excepciones import (
     ErrorNegocio,
@@ -28,7 +27,6 @@ from services.excepciones import (
     SinStockError,
 )
 from services.gestor_comercio import GestorComercio
-from services.gestor_fiado import GestorFiado
 from services.gestor_ventas import GestorVentas
 from services.impresion import imprimir_ticket
 from qfluentwidgets import BodyLabel, LineEdit, PrimaryPushButton, PushButton, TableWidget
@@ -166,13 +164,11 @@ class VentanaVentas(QWidget, VentanaBase):
         gestor_ventas: GestorVentas,
         gestor_comercio: GestorComercio,
         usuario_actual: str = "",
-        fiado: GestorFiado | None = None,
     ) -> None:
         super().__init__()
         self._gestor_ventas = gestor_ventas
         self._gestor_comercio = gestor_comercio
         self._usuario_actual_nombre = usuario_actual
-        self._fiado = fiado
         self._monto_recibido = 0.0
         self._vuelto = 0.0
         self._ultimo_comprobante = None
@@ -364,9 +360,10 @@ class VentanaVentas(QWidget, VentanaBase):
                           formatear_cantidad(i.cantidad), formatear_dinero(i.subtotal)])
             colores.append(color("alerta") if i.es_comodin else None)
         self.llenar_tabla(self.ui.tblVentas, filas, colores)
-        total = formatear_dinero(venta.total)
+        totales = venta.totales
+        total = formatear_dinero(totales.total)
         if venta.descuento_global or venta.recargo:
-            total += f"  (subtotal {formatear_dinero(venta.subtotal)})"
+            total += f"  (subtotal {formatear_dinero(totales.subtotal)})"
         self.ui.lblTotal.mostrar(total)
 
     def _pedir_porcentaje(self, titulo: str, texto: str, valor: float = 0.0) -> float | None:
@@ -437,54 +434,24 @@ class VentanaVentas(QWidget, VentanaBase):
         cobro = self._pedir_cobro(venta)
         if cobro is None:
             return
-        if cobro.pagos:
-            if not self._registrar_cobro("", 0.0, "", cliente=cobro.cliente_fiado,
-                                         pagos=cobro.pagos):
-                return
-        else:
-            metodo, monto, datos, cliente = cobro.resultado
-            datos = self._confirmar_medio(metodo, datos, cobro.total_cobrar)
-            if datos is None:
-                return
-            if not self._registrar_cobro(metodo, monto, datos, cliente):
-                return
+        if not self._registrar_cobro(*cobro.resultado, pagos=cobro.pagos):
+            return
 
         self._resolver_impresion()
         self._iniciar_venta_nueva()
 
     def _pedir_cobro(self, venta) -> VentanaCobro | None:
-        cobro = VentanaCobro(venta, self._fiado, self)
+        cobro = VentanaCobro(venta, self)
         if cobro.exec() != cobro.DialogCode.Accepted:
             return None
         return cobro
 
-    def _confirmar_medio(self, metodo: str, datos: str, total: float) -> str | None:
-        if metodo == METODO_TRANSFERENCIA and not self.confirmar(
-            "Transferencia",
-            f"¿Impactó la transferencia de {formatear_dinero(total)}?\n\n"
-            "Verificala en el homebanking antes de aceptar.",
-        ):
-            return None
-
-        if metodo == METODO_MP:
-            return self.confirmar(
-                "Mercado Pago",
-                f"¿Registrás el cobro de {formatear_dinero(total)} por Mercado Pago "
-                "de forma manual?\n\n"
-                "La edición libre no conecta con la API: anotá el comprobante si querés.")
-        return datos
-
     def _registrar_cobro(self, metodo: str, monto: float, datos: str, cliente: str = "",
                          pagos: tuple[PagoVenta, ...] = ()) -> bool:
         try:
-            if pagos:
-                comprobante = self._gestor_ventas.cobrar(
-                    date.today(), pagos=pagos,
-                    usuario=self._usuario_actual(), cliente=cliente)
-            else:
-                comprobante = self._gestor_ventas.cobrar(
-                    date.today(), monto_recibido=monto, medio_pago=metodo,
-                    datos_pago=datos, usuario=self._usuario_actual(), cliente=cliente)
+            comprobante = self._gestor_ventas.cobrar(
+                date.today(), monto_recibido=monto, medio_pago=metodo,
+                datos_pago=datos, usuario=self._usuario_actual(), cliente=cliente, pagos=pagos)
         except ErrorNegocio as error:
             self.mostrar_advertencia("Error", str(error))
             return False

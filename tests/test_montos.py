@@ -6,15 +6,12 @@ from decimal import Decimal
 import pytest
 from PyQt6.QtWidgets import QApplication, QDialog
 
-from models.cliente import Cliente
-from models.medio_pago import METODO_DEBITO, METODO_EFECTIVO, METODO_FIADO, METODO_MP
+from models.medio_pago import METODO_DEBITO, METODO_EFECTIVO, METODO_MP
 from models.producto import Producto
 from models.usuario import Usuario
 from models.venta import Venta
 from repositories.categoria_repositorio import CategoriaRepositorio
 from repositories.cierre_repositorio import CierreRepositorio
-from repositories.cliente_repositorio import ClienteRepositorio
-from repositories.cuenta_repositorio import CuentaRepositorio
 from repositories.movimiento_repositorio import MovimientoRepositorio
 from repositories.producto_repositorio import ProductoRepositorio
 from repositories.venta_repositorio import VentaRepositorio
@@ -22,11 +19,9 @@ from services.backup import ServicioBackup
 from services.medios_edicion import MEDIOS_DE_LA_EDICION
 from services.cierre_caja import ServicioCierre
 from services.estadisticas_ventas import EstadisticasVentas
-from services.gestor_fiado import GestorFiado
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
 from utils.formato import a_decimal, diferencia
-from views.formulario_cliente import FormularioCliente
 from views.formulario_producto import FormularioProducto
 from views.ventana_cobro import MAXIMO_MONTO, VentanaCobro
 from views.ventana_cierre import VentanaCierre
@@ -35,8 +30,6 @@ HOY = date(2026, 10, 19)
 PRECIO_ENORME = 999_999_999
 PRECIO_NORMAL = 999_999
 STOCK_MAXIMO = 999_999
-LIMITE_ENORME = 999_999_999
-LIMITE_NORMAL = 500_000
 TOTAL_ENORME = 500_000_000
 
 
@@ -57,18 +50,10 @@ def armar_stock(tmp_path) -> GestorStock:
     return stock
 
 
-def armar_fiado(tmp_path) -> GestorFiado:
-    fiado = GestorFiado(
-        ClienteRepositorio(tmp_path / "clientes.csv"),
-        CuentaRepositorio(tmp_path / "cuenta.csv"))
-    fiado.inicializar()
-    return fiado
-
-
-def armar_ventas(tmp_path, stock: GestorStock, fiado: GestorFiado | None = None):
+def armar_ventas(tmp_path, stock: GestorStock):
     estadisticas = EstadisticasVentas(VentaRepositorio(tmp_path / "ventas.csv"))
     estadisticas.inicializar()
-    return GestorVentas(stock, estadisticas, fiado), estadisticas
+    return GestorVentas(stock, estadisticas), estadisticas
 
 
 def venta_enorme(tmp_path, stock: GestorStock):
@@ -143,25 +128,6 @@ def test_un_stock_maximo_se_guarda_completo(tmp_path):
     assert guardado.stock_actual == STOCK_MAXIMO
 
 
-def test_el_limite_de_credito_no_puede_superar_el_maximo(tmp_path):
-    fiado = armar_fiado(tmp_path)
-
-    with pytest.raises(ValueError) as error:
-        fiado.guardar_cliente("Juan", limite=LIMITE_ENORME)
-    assert "99.999.999,00" in str(error.value)
-
-    assert fiado.listar_clientes() == []
-
-
-def test_un_limite_de_credito_normal_se_guarda_completo(tmp_path):
-    fiado = armar_fiado(tmp_path)
-    cliente = fiado.guardar_cliente("Juan", limite=LIMITE_NORMAL)
-
-    guardado = fiado.buscar_cliente(cliente.identificador)
-    assert guardado is not None
-    assert guardado.limite == LIMITE_NORMAL
-
-
 def test_el_formulario_de_producto_avisa_y_no_pisa_el_precio(aplicacion, tmp_path):
     stock = armar_stock(tmp_path)
     ProductoRepositorio(tmp_path / "productos.csv").guardar(producto_enorme())
@@ -180,29 +146,6 @@ def test_el_formulario_de_producto_avisa_y_no_pisa_el_precio(aplicacion, tmp_pat
     guardado = stock.buscar_producto("1001")
     assert guardado is not None
     assert guardado.precio_venta == PRECIO_ENORME
-
-
-def test_el_formulario_de_cliente_avisa_y_no_pisa_el_limite(aplicacion, tmp_path):
-    fiado = armar_fiado(tmp_path)
-    cliente = Cliente.from_dict({
-        "codigo": "1", "nombre": "Juan", "telefono": "123",
-        "limite": str(LIMITE_ENORME), "activo": "1"})
-    ClienteRepositorio(tmp_path / "clientes.csv").actualizar(cliente)
-
-    formulario = FormularioCliente(fiado, cliente)
-    avisos: list[tuple[str, str]] = []
-    formulario.mostrar_advertencia = lambda titulo, mensaje: avisos.append((titulo, mensaje))
-
-    assert formulario.spnLimite.value() == LIMITE_ENORME
-
-    formulario.guardar()
-
-    assert len(avisos) == 1
-    assert "99.999.999,00" in avisos[0][1]
-    assert formulario.result() != QDialog.DialogCode.Accepted
-    guardado = fiado.buscar_cliente("1")
-    assert guardado is not None
-    assert guardado.limite == LIMITE_ENORME
 
 
 def test_el_cobro_admite_un_total_enorme_sin_recortar(aplicacion, tmp_path):
@@ -291,38 +234,13 @@ def test_el_cobro_con_datos_de_tarjeta_cobra_el_total_entero(aplicacion, tmp_pat
     assert cobro.ui.txtDatos.isVisibleTo(cobro)
 
 
-def test_el_cobro_fiado_no_pasa_del_tope_del_cliente(aplicacion, tmp_path):
-    stock = armar_stock(tmp_path)
-    fiado = armar_fiado(tmp_path)
-    cliente = fiado.guardar_cliente("Juan", limite=1000)
-    ventas, _ = venta_enorme(tmp_path, stock)
-
-    cobro = VentanaCobro(ventas.venta, fiado)
-    cobro.ui.cmbMetodo.setCurrentIndex(cobro.ui.cmbMetodo.findData(METODO_FIADO))
-    cobro.ui.cmbCliente.setCurrentIndex(
-        cobro.ui.cmbCliente.findData(cliente.identificador))
-    avisos: list[tuple[str, str]] = []
-    cobro.mostrar_advertencia = lambda titulo, mensaje: avisos.append((titulo, mensaje))
-
-    assert cobro.metodo == METODO_FIADO
-    assert cobro.monto == TOTAL_ENORME
-    assert cobro.cliente == cliente.identificador
-
-    cobro.aceptar()
-
-    assert len(avisos) == 1
-    assert "límite" in avisos[0][1]
-    assert cobro.result() != QDialog.DialogCode.Accepted
-
-
 def test_el_cierre_con_montos_enormes_cuadra(aplicacion, tmp_path):
     stock = armar_stock(tmp_path)
-    fiado = armar_fiado(tmp_path)
     ventas, estadisticas = venta_enorme(tmp_path, stock)
     ventas.cobrar(HOY, monto_recibido=TOTAL_ENORME, medio_pago=METODO_EFECTIVO)
     backup = ServicioBackup(tmp_path / "betterstock.db", tmp_path / "backups")
     cierre = ServicioCierre(
-        estadisticas, CierreRepositorio(tmp_path / "cierres.csv"), fiado, backup)
+        estadisticas, CierreRepositorio(tmp_path / "cierres.csv"), backup=backup)
     cierre.inicializar()
 
     arqueo = cierre.arqueo(HOY)

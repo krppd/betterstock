@@ -36,10 +36,10 @@ data/licencia*.bin
 data/plugins/
 data/plugins-desactivado/
 
-# Build del núcleo Rust (premium/core) y paquete firmado: no aplican a esta
-# edicion, pero si alguien los genera localmente no se suben.
-premium/core/target/
-premium/core/dist/
+core/target/
+*.whl
+*.so
+build/
 dist/
 
 # La carpeta native/ se borró: lo nativo quedó en Python con ctypes. Si vuelve a

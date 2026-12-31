@@ -25,10 +25,10 @@ from qfluentwidgets import (
 from models.producto import Producto
 from services.excepciones import ErrorNegocio
 from services.gestor_stock import GestorStock
-from services.recuento import ServicioRecuento
+from services.recuento import CambioRecuento, ServicioRecuento, normalizar_conteos
 from ui.estilos import TAMANO_SMALL, fuente
 from ui.fluent import color
-from utils.formato import es_cantidad, formatear_cantidad, redondear_cantidad
+from utils.formato import formatear_cantidad
 from views.ventana_base import VentanaBase
 
 
@@ -112,7 +112,7 @@ class VentanaRecuento(QDialog, VentanaBase):
     def _repintar_colores(self) -> None:
         """Repinta la tabla con los colores del tema, sin volver a consultar la base."""
         for fila in range(self.tabla.rowCount()):
-            self._colorear_diferencia(self.tabla.item(fila, 3))
+            self._colorear_diferencia(self.tabla.item(fila, self.COLUMNA_DIFERENCIA))
 
     def cargar_productos(self) -> None:
         self._productos = self._gestor_stock.buscar_productos(self.txtBuscar.text())
@@ -178,8 +178,7 @@ class VentanaRecuento(QDialog, VentanaBase):
         diferencia_item = self.tabla.item(fila, self.COLUMNA_DIFERENCIA)
         if codigo_item is None or diferencia_item is None:
             return
-        producto = next(
-            (p for p in self._productos if p.codigo == codigo_item.text()), None)
+        producto = self._productos[fila]
         diferencia_item.setText(
             self._texto_diferencia(producto, self._conteos.get(codigo_item.text(), "")))
         self._colorear_diferencia(diferencia_item)
@@ -187,13 +186,10 @@ class VentanaRecuento(QDialog, VentanaBase):
     def _texto_diferencia(self, producto: Producto | None, texto: str) -> str:
         if producto is None or not texto.strip():
             return ""
-        if not es_cantidad(texto):
-            return "Inválido"
-        return self._formatear_diferencia(
-            redondear_cantidad(texto) - redondear_cantidad(producto.stock_actual))
+        diferencia = self._servicio.diferencia(producto, texto)
+        return "Inválido" if diferencia is None else self._formatear_diferencia(diferencia)
 
     def _formatear_diferencia(self, diferencia: float) -> str:
-        diferencia = redondear_cantidad(diferencia)
         if diferencia == 0:
             return "0"
         signo = "+" if diferencia > 0 else "-"
@@ -212,20 +208,14 @@ class VentanaRecuento(QDialog, VentanaBase):
         else:
             item.setData(Qt.ItemDataRole.ForegroundRole, None)
 
-    def _leer_conteos(self) -> dict[str, float] | None:
-        conteos: dict[str, float] = {}
+    def _leer_conteos(self) -> dict[str, str] | None:
+        conteos = {c: t for c, t in self._conteos.items() if t.strip()}
         negativos: list[str] = []
         invalidos: list[str] = []
-        for codigo, texto in self._conteos.items():
-            texto = texto.strip()
-            if not texto:
-                continue
-            if es_cantidad(texto):
-                conteos[codigo] = redondear_cantidad(texto)
-            elif redondear_cantidad(texto) < 0:
-                negativos.append(codigo)
-            else:
-                invalidos.append(codigo)
+        valores = normalizar_conteos(list(conteos.values()))
+        for codigo, (valor, negativo) in zip(conteos, valores, strict=True):
+            if valor is None:
+                (negativos if negativo else invalidos).append(codigo)
         problemas: list[str] = []
         if negativos:
             problemas.append(
@@ -243,28 +233,19 @@ class VentanaRecuento(QDialog, VentanaBase):
             return None
         return conteos
 
-    def _cambios(self, conteos: dict[str, float]) -> list[tuple[Producto, float]]:
-        productos = self._gestor_stock.productos_por_codigo()
-        cambios: list[tuple[Producto, float]] = []
-        for codigo, contado in conteos.items():
-            producto = productos.get(codigo)
-            if producto is not None and redondear_cantidad(producto.stock_actual) != contado:
-                cambios.append((producto, contado))
-        return cambios
-
-    def _armar_resumen(self, cambios: list[tuple[Producto, float]]) -> str:
+    def _armar_resumen(self, cambios: list[CambioRecuento]) -> str:
         cantidad = len(cambios)
         encabezado = (
             f"Se va a actualizar {cantidad} producto."
             if cantidad == 1
             else f"Se van a actualizar {cantidad} productos.")
         lineas = [encabezado, ""]
-        for producto, contado in cambios[:self.MAXIMO_DIFERENCIAS_EN_RESUMEN]:
+        for cambio in cambios[:self.MAXIMO_DIFERENCIAS_EN_RESUMEN]:
             lineas.append(
-                f"• {producto.codigo} - {producto.nombre}: "
-                f"{formatear_cantidad(producto.stock_actual)} → "
-                f"{formatear_cantidad(contado)} "
-                f"({self._formatear_diferencia(contado - producto.stock_actual)})")
+                f"• {cambio.codigo} - {cambio.nombre}: "
+                f"{formatear_cantidad(cambio.anterior)} → "
+                f"{formatear_cantidad(cambio.contado)} "
+                f"({self._formatear_diferencia(cambio.diferencia)})")
         if cantidad > self.MAXIMO_DIFERENCIAS_EN_RESUMEN:
             lineas.append(f"+{cantidad - self.MAXIMO_DIFERENCIAS_EN_RESUMEN} más")
         return "\n".join(lineas)
@@ -273,7 +254,11 @@ class VentanaRecuento(QDialog, VentanaBase):
         conteos = self._leer_conteos()
         if conteos is None:
             return
-        cambios = self._cambios(conteos)
+        try:
+            cambios = self._servicio.preparar(conteos)
+        except ErrorNegocio as error:
+            self.mostrar_advertencia("Recuento", str(error))
+            return
         if not cambios:
             self.mostrar_informacion(
                 "Recuento", "Los conteos cargados coinciden con el stock del sistema.")
@@ -281,8 +266,9 @@ class VentanaRecuento(QDialog, VentanaBase):
         if not self.confirmar("Aplicar recuento", self._armar_resumen(cambios)):
             return
         try:
-            movimientos = self._servicio.aplicar(conteos)
+            movimientos = self._servicio.aplicar_confirmados(cambios)
         except ErrorNegocio as error:
+            self.cargar_productos()
             self.mostrar_advertencia("Error", str(error))
             return
         self._conteos.clear()

@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from models.entidad import Entidad
-from models.medio_pago import MEDIOS, nombre_de
+from models.medio_pago import MEDIOS, es_fiado, nombre_de
 from models.venta_registrada import VentaRegistrada
 from utils.formato import a_decimal
 
@@ -27,6 +27,8 @@ class ResumenMedios:
         self.sumar_ingreso(medio, venta.total)
 
     def sumar_ingreso(self, medio: str, importe: float) -> None:
+        if es_fiado(medio):
+            return
         actual = a_decimal(self.importes.get(medio))
         self.importes[medio] = actual + a_decimal(importe)
 
@@ -80,7 +82,6 @@ class Cierre:
     cantidad_ventas: int = 0
     hora: str = ""
     ventas_efectivo: float = 0.0
-    cobros_fiado_efectivo: float = 0.0
     egresos: float = 0.0
     ingresos: float = 0.0
     devoluciones_total: float = 0.0

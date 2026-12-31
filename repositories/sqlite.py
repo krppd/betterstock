@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -106,6 +108,29 @@ def ruta_db(origen: str | Path) -> Path:
     if ruta.is_dir():
         return ruta / DB_NOMBRE
     return ruta.parent / DB_NOMBRE
+
+
+@contextmanager
+def lectura(origen: str | Path) -> Iterator[sqlite3.Connection]:
+    uri = ruta_db(origen).resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        yield db
+
+
+@contextmanager
+def transaccion_escritura(
+    origen: str | Path, conexion: sqlite3.Connection | None = None,
+) -> Iterator[sqlite3.Connection]:
+    if conexion is not None:
+        if not conexion.in_transaction:
+            raise sqlite3.ProgrammingError("Se requiere una transacción de escritura activa.")
+        yield conexion
+        return
+    with closing(conectar(origen)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        yield db
 
 
 def conectar(origen: str | Path) -> sqlite3.Connection:

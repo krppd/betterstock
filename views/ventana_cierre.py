@@ -515,7 +515,6 @@ class VentanaCaja(QWidget, VentanaBase):
 
     def _mostrar_esperado(self, arqueo: Cierre) -> None:
         v_efec = formatear_dinero(arqueo.ventas_efectivo)
-        c_fiad = formatear_dinero(arqueo.cobros_fiado_efectivo)
         e_egr = formatear_dinero(arqueo.egresos)
         i_ing = formatear_dinero(arqueo.ingresos)
         t_esp = formatear_dinero(arqueo.esperado_por_medio.efectivo)
@@ -525,7 +524,6 @@ class VentanaCaja(QWidget, VentanaBase):
             f"<br>"
             f"<span style='color: {color('gris_medio')}; font-size: 12px;'>"
             f"Ventas efectivo: {v_efec} &nbsp;·&nbsp; "
-            f"Cobros fiado: {c_fiad} &nbsp;·&nbsp; "
             f"Ingresos: +{i_ing} &nbsp;·&nbsp; "
             f"Egresos: −{e_egr}"
             f"</span>"

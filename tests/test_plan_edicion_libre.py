@@ -43,10 +43,7 @@ def aplicacion() -> QApplication:
 
 @pytest.fixture
 def base_datos_dashboard(tmp_path):
-    from repositories.cliente_repositorio import ClienteRepositorio
-    from repositories.cuenta_repositorio import CuentaRepositorio
     from repositories.sqlite import conectar, ruta_db
-    from services.gestor_fiado import GestorFiado
 
     base = ruta_db(tmp_path / "datos" / "betterstock.db")
     conectar(base).close()
@@ -55,9 +52,7 @@ def base_datos_dashboard(tmp_path):
     stock.inicializar()
     estadisticas = EstadisticasVentas(VentaRepositorio(base))
     estadisticas.inicializar()
-    fiado = GestorFiado(ClienteRepositorio(base), CuentaRepositorio(base))
-    fiado.inicializar()
-    return stock, estadisticas, fiado
+    return stock, estadisticas
 
 
 def _cobro(tmp_path) -> VentanaCobro:
@@ -76,9 +71,9 @@ def _cobro(tmp_path) -> VentanaCobro:
     return VentanaCobro(ventas.venta)
 
 
-def test_el_cobro_ofrece_efectivo_mp_transferencia_y_fiado():
+def test_el_cobro_ofrece_efectivo_mp_y_transferencia():
     assert MEDIOS_DE_LA_EDICION == (
-        METODO_EFECTIVO, METODO_MP, METODO_TRANSFERENCIA, METODO_FIADO)
+        METODO_EFECTIVO, METODO_MP, METODO_TRANSFERENCIA)
 
 
 def test_el_orden_del_combo_sigue_el_del_modelo():
@@ -97,6 +92,9 @@ def test_el_combo_del_cobro_no_tiene_medios_apagados(tmp_path, aplicacion):
     combo = cobro.ui.cmbMetodo
     codigos = [combo.items[i].userData for i in range(len(combo.items))]
     assert codigos == list(MEDIOS_DE_LA_EDICION)
+    assert combo.findData(METODO_FIADO) == -1
+    assert not hasattr(cobro.ui, "cmbCliente")
+    assert not hasattr(cobro.ui, "lblSaldo")
     assert all(item.isEnabled for item in combo.items)
     assert not any("(Pro)" in item.text for item in combo.items)
 
@@ -147,7 +145,8 @@ def test_una_venta_vieja_con_tarjeta_se_lee_completa(aplicacion):
 def test_el_modelo_sigue_aceptando_cualquier_medio_del_enum():
     assert {METODO_DEBITO, METODO_CREDITO} <= {codigo for _, codigo in MEDIOS}
     assert nombre_de(METODO_CREDITO) != MEDIO_DESCONOCIDO
-    assert len(MEDIOS) == 6
+    assert METODO_FIADO not in {codigo for _, codigo in MEDIOS}
+    assert nombre_de(METODO_FIADO) == "Fiado"
 
 
 class _EstadisticasEspia(EstadisticasVentas):
@@ -155,29 +154,19 @@ class _EstadisticasEspia(EstadisticasVentas):
     def __init__(self) -> None:
         self.rangos: list[tuple[date, date]] = []
 
-    def resumen(self, desde, hasta):
-        from services.estadisticas_ventas import ResumenPeriodo
+    def informe(self, desde, hasta):
+        from services.estadisticas_ventas import InformePeriodo, ResumenPeriodo
         self.rangos.append((desde, hasta))
-        return ResumenPeriodo(desde, hasta)
-
-    def total_por_dia(self, desde, hasta):
-        self.rangos.append((desde, hasta))
-        return []
-
-    def ventas_del_periodo(self, desde, hasta):
-        return []
-
-    def mas_vendidos(self, desde, hasta, limite=10):
-        return []
+        return InformePeriodo(ResumenPeriodo(desde, hasta), [], [], {})
 
 
 @pytest.mark.parametrize("periodo", ["30d", "mes_actual", "mes_anterior", "12m"])
 def test_el_worker_nunca_pide_mas_de_treinta_dias(periodo):
     espia = _EstadisticasEspia()
-    worker = WorkerCargaDashboard(1, periodo, espia, None, None)
+    worker = WorkerCargaDashboard(1, periodo, espia, None)
     worker.run()
 
-    assert espia.rangos, "el worker tiene que consultar al menos un rango"
+    assert len(espia.rangos) == 1
     for desde, hasta in espia.rangos:
         assert (hasta - desde).days + 1 <= 30, f"{periodo} pidió más de 30 días"
 
@@ -185,8 +174,9 @@ def test_el_worker_nunca_pide_mas_de_treinta_dias(periodo):
 def test_el_dashboard_no_ofrece_el_periodo_anual(base_datos_dashboard, aplicacion):
     from views.ventana_dashboard import DashboardPrincipalWidget
 
-    stock, estadisticas, fiado = base_datos_dashboard
-    vista = DashboardPrincipalWidget(stock, estadisticas, fiado)
+    stock, estadisticas = base_datos_dashboard
+    vista = DashboardPrincipalWidget(stock, estadisticas)
+    assert not hasattr(vista, "tablaClientes")
 
     assert "12m" not in vista.pill_rango._botones
     assert "30d" in vista.pill_rango._botones

@@ -59,7 +59,7 @@ def _armar(tmp_path):
     estadisticas.inicializar()
     cierres = CierreRepositorio(base)
     cierres.inicializar()
-    ventas = GestorVentas(stock, estadisticas, None, cierres)
+    ventas = GestorVentas(stock, estadisticas, cierres)
     codigos = CodigoRepositorio(base)
     codigos.inicializar()
     anulaciones = GestorAnulaciones(ventas, codigos)

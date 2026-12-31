@@ -57,7 +57,7 @@ from services.cierre_caja import ServicioCierre
 from services.estadisticas_ventas import EstadisticasVentas
 from services.gestor_anulaciones import GestorAnulaciones
 from services.gestor_comercio import GestorComercio
-from services.gestor_fiado import GestorFiado
+from services.gestor_clientes import GestorClientes
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
 from services.notificacion_windows import mostrar_toast
@@ -169,7 +169,7 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         estadisticas: EstadisticasVentas,
         cierre: ServicioCierre | None = None,
         usuario_actual: str = "",
-        fiado: GestorFiado | None = None,
+        clientes: GestorClientes | None = None,
         gestor_ventas: GestorVentas | None = None,
         anulaciones: GestorAnulaciones | None = None,
         permiso: str = "",
@@ -189,9 +189,9 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         self._usuario_actual = usuario_actual
         self._permiso = permiso
         self._cierre_controlado = False
-        self._fiado = fiado
+        self._clientes = clientes
         self._gestor_ventas = gestor_ventas if gestor_ventas is not None else \
-            GestorVentas(gestor_stock, estadisticas, fiado, cierre)
+            GestorVentas(gestor_stock, estadisticas, cierre)
         self._anulaciones = anulaciones
         self._autenticacion = autenticacion
         self._turnos = turnos
@@ -395,7 +395,6 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         self._dashboard = DashboardPrincipalWidget(
             gestor_stock=self._gestor_stock,
             estadisticas=self._estadisticas,
-            fiado=self._fiado,
             usuario=self._usuario_actual or "Admin",
             parent=self,
         )
@@ -983,7 +982,7 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         def fabricar() -> VentanaVentas:
             return VentanaVentas(
                 self._gestor_ventas, self._gestor_comercio,
-                self._usuario_actual, self._fiado)
+                self._usuario_actual)
 
         self._mostrar("ventas", fabricar)
 
@@ -994,13 +993,13 @@ class VentanaPrincipal(_MarcoPrincipal, VentanaBase):
         )
 
     def abrir_clientes(self) -> None:
-        if self._fiado is None:
+        if self._clientes is None:
             self.mostrar_advertencia(
-                "Clientes", "El fiado no está disponible.")
+                "Clientes", "El servicio de clientes no está disponible.")
             return
         self._mostrar(
             "clientes",
-            lambda: VentanaClientes(self._fiado, self._usuario_actual),
+            lambda: VentanaClientes(self._clientes),
         )
 
     def abrir_cierre(self) -> None:

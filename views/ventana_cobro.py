@@ -23,11 +23,9 @@ from qfluentwidgets import (
 )
 
 from models import medio_pago
-from models.medio_pago import METODO_EFECTIVO, METODO_FIADO, METODO_MP, METODO_TRANSFERENCIA
+from models.medio_pago import METODO_EFECTIVO, METODO_MP, METODO_TRANSFERENCIA
 from models.venta import Venta
 from models.venta_registrada import PagoVenta
-from services.excepciones import ErrorValidacion
-from services.gestor_fiado import GestorFiado
 from services.medios_edicion import MEDIOS_PARA_ELEGIR
 from ui.estilos import ROJO_TEXTO, VERDE_TEXTO, TAMANO_BODY, TAMANO_DISPLAY, TAMANO_MICRO, fuente
 from ui.tema import color as color_tema
@@ -55,7 +53,7 @@ class _UiCompat:
     def __init__(self, owner) -> None:
         for attr in (
             "verticalLayout", "lblTotalPagar", "lblTotalCobrar", "lblDetalle", "linea",
-            "lblMetodo", "cmbMetodo", "lblCliente", "cmbCliente", "lblSaldo", "lblMonto",
+            "lblMetodo", "cmbMetodo", "lblMonto",
             "spnMonto", "lblVuelto", "lblDatos", "txtDatos", "hlyPagos",
             "hlyBotones", "btnCancelar", "btnCobrar",
         ):
@@ -63,19 +61,16 @@ class _UiCompat:
 
 
 class VentanaCobro(QDialog, VentanaBase):
-    def __init__(self, venta: Venta, fiado: GestorFiado | None = None, parent=None) -> None:
+    def __init__(self, venta: Venta, parent=None) -> None:
         super().__init__(parent)
         self._venta = venta
         self._total = round(venta.total, 2)
-        self._fiado = fiado
         self._iniciar_interfaz()
         for etiqueta, codigo in MEDIOS_DE_LA_EDICION:
             self.ui.cmbMetodo.addItem(etiqueta, codigo)
-        self._cargar_clientes()
         self._ampliar_spinbox(self.total_cobrar)
         self.ui.spnMonto.setValue(self.total_cobrar)
         self.ui.cmbMetodo.currentIndexChanged.connect(self._elegir_metodo)
-        self.ui.cmbCliente.currentIndexChanged.connect(self.actualizar)
         self.ui.spnMonto.valueChanged.connect(self.actualizar)
         self.ui.btnCobrar.clicked.connect(self.aceptar)
         self.ui.btnCancelar.clicked.connect(self.reject)
@@ -129,19 +124,6 @@ class VentanaCobro(QDialog, VentanaBase):
         self.cmbMetodo.setObjectName("cmbMetodo")
         self.cmbMetodo.setMinimumHeight(30)
         layout.addWidget(self.cmbMetodo)
-
-        self.lblCliente = BodyLabel("Cliente:", self)
-        self.lblCliente.setObjectName("lblCliente")
-        layout.addWidget(self.lblCliente)
-
-        self.cmbCliente = _FluentComboBox(self)
-        self.cmbCliente.setObjectName("cmbCliente")
-        self.cmbCliente.setMinimumHeight(30)
-        layout.addWidget(self.cmbCliente)
-
-        self.lblSaldo = BodyLabel("", self)
-        self.lblSaldo.setObjectName("lblSaldo")
-        layout.addWidget(self.lblSaldo)
 
         self.lblMonto = BodyLabel("Monto recibido:", self)
         self.lblMonto.setObjectName("lblMonto")
@@ -209,23 +191,12 @@ class VentanaCobro(QDialog, VentanaBase):
         return self.ui.txtDatos.text().strip()
 
     @property
-    def cliente(self) -> str:
-        if self.metodo != METODO_FIADO:
-            return ""
-        codigo = self.ui.cmbCliente.currentData()
-        return str(codigo or "").strip()
-
-    @property
     def total_cobrar(self) -> float:
         return self._total
 
     @property
     def pagos(self) -> tuple[PagoVenta, ...]:
         return ()
-
-    @property
-    def cliente_fiado(self) -> str:
-        return self.cliente if self.metodo == METODO_FIADO else ""
 
     @property
     def vuelto(self) -> float:
@@ -237,24 +208,13 @@ class VentanaCobro(QDialog, VentanaBase):
 
     @property
     def resultado(self) -> tuple[str, float, str, str]:
-        return self.metodo, self.monto, self.datos, self.cliente
+        return self.metodo, self.monto, self.datos, ""
 
     def _ampliar_spinbox(self, monto: float) -> None:
         if not math.isfinite(monto):
             return
         self.ui.spnMonto.setMaximum(
             max(self.ui.spnMonto.maximum(), math.ceil(monto)))
-
-    def _cargar_clientes(self) -> None:
-        self.ui.cmbCliente.clear()
-        if self._fiado is None:
-            return
-        for cliente in self._fiado.listar_clientes():
-            deuda = self._fiado.saldo(cliente.identificador)
-            texto = f"{cliente.nombre} — debe {formatear_dinero(deuda)}"
-            if cliente.limite > 0:
-                texto += f" (tope {formatear_dinero(cliente.limite)})"
-            self.ui.cmbCliente.addItem(texto, cliente.identificador)
 
     def _mostrar_detalle(self) -> None:
         partes = []
@@ -282,18 +242,12 @@ class VentanaCobro(QDialog, VentanaBase):
         etiqueta.mostrar(texto)
 
     def actualizar(self) -> None:
-        es_fiado = self.metodo == METODO_FIADO
         efectivo = self.metodo == METODO_EFECTIVO
         self._mostrar_detalle()
         if not efectivo:
             self._ampliar_spinbox(self.total_cobrar)
             self.ui.spnMonto.setValue(self.total_cobrar)
         self.ui.spnMonto.setEnabled(efectivo)
-        self.ui.lblCliente.setVisible(es_fiado)
-        self.ui.cmbCliente.setVisible(es_fiado)
-        self.ui.lblSaldo.setVisible(es_fiado)
-        if es_fiado:
-            self._mostrar_saldo()
 
         self._mostrar_total()
 
@@ -329,24 +283,6 @@ class VentanaCobro(QDialog, VentanaBase):
                 "La edición libre no conecta con la API: anotá el comprobante si querés.")
         return True
 
-    def _validar_fiado(self, importe: float) -> bool:
-        if self._fiado is None or not self.cliente:
-            self.mostrar_advertencia("Fiado", "Elegí el cliente para la venta fiada.")
-            return False
-        try:
-            self._fiado.validar_cargo(self.cliente, importe)
-        except ErrorValidacion as error:
-            self.mostrar_advertencia("Fiado", str(error))
-            return False
-        return True
-
-    def _mostrar_saldo(self) -> None:
-        if self._fiado is None or not self.cliente:
-            self.ui.lblSaldo.setText("No hay clientes cargados.")
-            return
-        deuda = self._fiado.saldo(self.cliente)
-        self.ui.lblSaldo.setText(f"Deuda actual: {formatear_dinero(deuda)}")
-
     def aceptar(self) -> None:
         metodo = self.metodo
         if metodo == METODO_EFECTIVO:
@@ -357,9 +293,6 @@ class VentanaCobro(QDialog, VentanaBase):
                     f"a cobrar ({formatear_dinero(self.total_cobrar)}).\n\n"
                     f"Faltan {formatear_dinero(self.faltante)}.\n\n"
                     "La venta no se cobró: corregí el monto recibido y volvé a cobrar.")
-                return
-        elif metodo == METODO_FIADO:
-            if not self._validar_fiado(self.total_cobrar):
                 return
         elif not self._confirmar_medios(metodo, self.total_cobrar):
             return

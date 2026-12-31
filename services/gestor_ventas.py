@@ -2,20 +2,26 @@
 from __future__ import annotations
 
 import logging
+import math
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date, datetime
+from sqlite3 import Connection
 
+from models.calculos_venta import validar_pagos
+from models.medio_pago import AVISO_CUENTA
 from models.movimiento import MovimientoEntrada, MovimientoSalida
 from models.venta import ItemVenta, Venta, candidatos_de_cantidad, es_codigo_comodin
-from models.venta_registrada import PagoVenta, VentaRegistrada
-from models.medio_pago import METODO_FIADO
+from models.venta_registrada import PagoVenta, VentaRegistrada, requiere_cuenta
+from repositories.sqlite import transaccion_escritura
 from services.estadisticas_ventas import EstadisticasVentas
 from services.excepciones import (
+    ErrorNegocio,
     ErrorValidacion,
     LimiteStockError,
     ProductoNoEncontradoError,
     SinStockError,
 )
-from services.gestor_fiado import GestorFiado
 from services.gestor_stock import GestorStock
 from services.plazo_anulacion import ConsultaCierres, PlazoAnulacion
 from utils.formato import redondear_cantidad
@@ -28,11 +34,9 @@ class GestorVentas:
     MOTIVO_VENTA = "Venta en Caja"
 
     def __init__(self, gestor_stock: GestorStock, estadisticas: EstadisticasVentas,
-                 fiado: GestorFiado | None = None,
                  cierres: ConsultaCierres | None = None) -> None:
         self._gestor_stock = gestor_stock
         self._estadisticas = estadisticas
-        self._fiado = fiado
         self._plazo = PlazoAnulacion(cierres)
         self._venta = Venta()
 
@@ -78,103 +82,97 @@ class GestorVentas:
                         precio_unitario: float) -> ItemVenta:
         return self._venta.agregar_comodin(descripcion, cantidad, precio_unitario)
 
+    @contextmanager
+    def _transaccion(self, operacion: str) -> Iterator[Connection]:
+        try:
+            base = self._gestor_stock.base
+            if base != self._estadisticas.base.resolve():
+                raise ErrorNegocio("El stock y las ventas deben estar en la misma base.")
+            with transaccion_escritura(base) as conexion:
+                yield conexion
+        except ErrorNegocio:
+            raise
+        except ValueError as error:
+            raise ErrorValidacion(str(error)) from error
+        except Exception as error:
+            logger.exception("Falló %s", operacion)
+            raise ErrorNegocio(f"No se pudo completar {operacion}. Revisá la venta.") from error
+
     def cobrar(self, fecha: date, monto_recibido: float = 0.0, medio_pago: str = "",
              datos_pago: str = "", usuario: str = "", cliente: str = "",
              pagos: tuple[PagoVenta, ...] = ()) -> VentaRegistrada:
         if self._venta.esta_vacia():
             raise ErrorValidacion("No hay productos en la lista de venta.")
-        total_cobrar = round(self._venta.total, 2)
-        fiado = self._validar_pagos(tuple(pagos), total_cobrar, cliente)
+        pagos = tuple(pagos)
+        if requiere_cuenta(medio_pago, pagos):
+            raise ErrorValidacion(AVISO_CUENTA)
+        total_cobrar = self._venta.total
+        if not math.isfinite(total_cobrar) or not math.isfinite(monto_recibido):
+            raise ErrorValidacion("El monto del cobro no es válido.")
         if pagos:
-            if fiado is None:
-                cliente = ""
+            self._validar_pagos(pagos, total_cobrar)
             monto_recibido = 0.0
             medio_pago = ""
             datos_pago = ""
         elif monto_recibido and monto_recibido < total_cobrar:
             raise ErrorValidacion("El monto recibido es menor al total.")
-        monto = monto_recibido or total_cobrar
-        es_fiado = fiado is not None or medio_pago == METODO_FIADO
-        if es_fiado and fiado is None:
-            if self._fiado is None:
-                raise ErrorValidacion("El fiado no está disponible.")
-            self._fiado.validar_cargo(cliente, total_cobrar)
-        for item in self._venta.items:
-            if item.es_comodin:
-                continue
-            self._gestor_stock.registrar_movimiento(
-                MovimientoSalida.TIPO, item.codigo, item.cantidad, fecha, self.MOTIVO_VENTA
-            )
+        try:
+            comprobante = VentaRegistrada.desde_venta(
+                self._venta, fecha, datetime.now(), monto_recibido=monto_recibido or total_cobrar,
+                medio_pago=medio_pago, datos_pago=datos_pago, usuario=usuario,
+                cliente=cliente, pagos=pagos)
+        except ValueError as error:
+            raise ErrorValidacion(str(error)) from error
 
-        comprobante = VentaRegistrada.desde_venta(
-            self._venta, fecha, datetime.now(), monto_recibido=monto,
-            medio_pago=medio_pago, datos_pago=datos_pago, usuario=usuario,
-            cliente=cliente if es_fiado else "", pagos=tuple(pagos))
-        if es_fiado:
-            assert self._fiado is not None
-            importe_fiado = fiado.importe if fiado is not None else comprobante.total
-            self._fiado.registrar_cargo(
-                cliente, importe_fiado, fecha,
-                f"Venta {comprobante.identificador}", usuario)
-        self._estadisticas.registrar(comprobante)
+        salidas = [r for r in comprobante.detalle if not es_codigo_comodin(r.codigo)]
+        with self._transaccion("el cobro") as conexion:
+            self._gestor_stock.aplicar_movimientos_venta(
+                MovimientoSalida.TIPO, [(r.codigo, r.cantidad) for r in salidas],
+                fecha, self.MOTIVO_VENTA, conexion=conexion)
+            id_venta = self._estadisticas.registrar(comprobante, conexion=conexion)
+        comprobante.id_venta = id_venta
+        if salidas:
+            self._gestor_stock.repositorio_productos.notificar_cambios()
         return comprobante
 
-    def _validar_pagos(self, pagos: tuple[PagoVenta, ...], total: float,
-                       cliente: str) -> PagoVenta | None:
-        if not pagos:
-            return None
-        suma = round(sum(pago.importe for pago in pagos), 2)
-        if round(abs(suma - total), 2) > 0.01:
+    @staticmethod
+    def _validar_pagos(pagos: tuple[PagoVenta, ...], total: float) -> None:
+        suma, coincide = validar_pagos(pagos, total)
+        if not coincide:
             raise ErrorValidacion(
                 f"La suma de los pagos ({suma:.2f}) no coincide con el total"
                 f" ({total:.2f}).")
-        fiados = [pago for pago in pagos if pago.medio == METODO_FIADO]
-        if len(fiados) > 1:
-            raise ErrorValidacion("Solo se admite un pago fiado por venta.")
-        if not fiados:
-            return None
-        fiado = fiados[0]
-        if self._fiado is None:
-            raise ErrorValidacion("El fiado no está disponible.")
-        if not cliente.strip():
-            raise ErrorValidacion("Elegí el cliente para la venta fiada.")
-        self._fiado.validar_cargo(cliente, fiado.importe)
-        return fiado
 
-    def anular(self, identificador: str, fecha: date, motivo: str = "") -> list[str]:
-        comprobante = self._estadisticas.buscar(identificador)
-        if comprobante is None:
-            raise ErrorValidacion("No se encontró la venta indicada.")
-        if comprobante.anulada:
-            raise ErrorValidacion("La venta ya estaba anulada.")
-        self._plazo.verificar(comprobante)
-
-        texto_anulacion = f"Anulación {identificador}"
-        if motivo.strip():
-            texto_anulacion = f"{texto_anulacion}: {motivo.strip()}"
-
+    def anular(self, identificador: int | str, fecha: date, motivo: str = "") -> list[str]:
         faltantes: list[str] = []
-        for renglon in comprobante.detalle:
-            if es_codigo_comodin(renglon.codigo):
-                continue
-            if self._gestor_stock.buscar_producto(renglon.codigo) is None:
-                faltantes.append(renglon.codigo)
-                continue
-            self._gestor_stock.registrar_movimiento(
-                MovimientoEntrada.TIPO,
-                renglon.codigo, renglon.cantidad, fecha,
-                texto_anulacion,
-            )
-        comprobante.anular()
-        if (comprobante.importe_fiado > 0 and comprobante.cliente
-                and self._fiado is not None):
-            self._fiado.reversar_cargo(
-                comprobante.cliente, comprobante.importe_fiado, fecha,
-                texto_anulacion)
-        self._estadisticas.actualizar(comprobante)
+        hubo_entradas = False
+        with self._transaccion("la anulación") as conexion:
+            comprobante = self._estadisticas.buscar(identificador, conexion=conexion)
+            if comprobante is None:
+                raise ErrorValidacion("No se encontró la venta indicada.")
+            if comprobante.anulada:
+                raise ErrorValidacion("La venta ya estaba anulada.")
+            bloqueo = self.motivo_bloqueo_anulacion(comprobante)
+            if bloqueo:
+                raise ErrorValidacion(bloqueo)
+
+            texto_anulacion = f"Anulación {comprobante.identificador}"
+            if motivo.strip():
+                texto_anulacion += f": {motivo.strip()}"
+            entradas = [(r.codigo, r.cantidad) for r in comprobante.detalle
+                        if not es_codigo_comodin(r.codigo)]
+            ids, faltantes = self._gestor_stock.aplicar_movimientos_venta(
+                MovimientoEntrada.TIPO, entradas, fecha, texto_anulacion,
+                conexion=conexion, continuar_faltantes=True)
+            hubo_entradas = bool(ids)
+            self._estadisticas.marcar_anulada(comprobante, conexion=conexion)
+        if hubo_entradas:
+            self._gestor_stock.repositorio_productos.notificar_cambios()
         return faltantes
 
-    def motivo_bloqueo_anulacion(self, venta) -> str:
+    def motivo_bloqueo_anulacion(self, venta: VentaRegistrada) -> str:
+        if venta.requiere_cuenta:
+            return AVISO_CUENTA
         return self._plazo.motivo_bloqueo(venta)
 
     def nueva_venta(self) -> None:

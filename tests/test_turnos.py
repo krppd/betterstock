@@ -9,11 +9,9 @@ from PyQt6.QtWidgets import QApplication, QDialog
 
 from models.cierre import ResumenMedios
 from models.medio_pago import METODO_EFECTIVO
-from models.movimiento_cuenta import MovimientoCuenta
 from models.usuario import Usuario
 from models.venta_registrada import PagoVenta, RenglonVenta, VentaRegistrada
 from repositories.cierre_repositorio import CierreRepositorio
-from repositories.cuenta_repositorio import CuentaRepositorio
 from repositories.sqlite import conectar, ruta_db
 from repositories.turno_repositorio import TurnoRepositorio
 from repositories.venta_repositorio import VentaRepositorio
@@ -69,13 +67,6 @@ def ventas(base) -> VentaRepositorio:
 
 
 @pytest.fixture
-def cuenta(base) -> CuentaRepositorio:
-    repositorio = CuentaRepositorio(base)
-    repositorio.inicializar()
-    return repositorio
-
-
-@pytest.fixture
 def turnos_repo(base) -> TurnoRepositorio:
     repositorio = TurnoRepositorio(base)
     repositorio.inicializar()
@@ -83,8 +74,8 @@ def turnos_repo(base) -> TurnoRepositorio:
 
 
 @pytest.fixture
-def servicio(turnos_repo, ventas, cuenta) -> ServicioTurnos:
-    servicio = ServicioTurnos(turnos_repo, ventas, cuenta)
+def servicio(turnos_repo, ventas) -> ServicioTurnos:
+    servicio = ServicioTurnos(turnos_repo, ventas)
     servicio.inicializar()
     return servicio
 
@@ -116,24 +107,25 @@ def test_abrir_deja_el_turno_abierto(servicio, reloj):
         servicio.abrir(100, "maria")
 
 
-def test_arqueo_cuenta_fondo_ventas_y_fiado_en_efectivo(servicio, ventas, cuenta,
-                                                        reloj):
+def test_arqueo_cuenta_fondo_y_ventas_sin_consultar_cuentas(servicio, ventas, base, reloj):
     servicio.abrir(1000, "empleado")
     ventas.agregar(_venta(HOY, "09:00:00", 800))
     ventas.agregar(_venta(HOY, "10:00:00", 500, efectivo=False))
     ventas.agregar(_venta(HOY, "11:00:00", 900, anulada=True))
-    cuenta.agregar(MovimientoCuenta(
-        HOY, "1", "pago", 200, medio="efectivo", hora="10:30:00"))
-    cuenta.agregar(MovimientoCuenta(
-        HOY, "1", "pago", 300, medio="transferencia", hora="10:45:00"))
+    with sqlite3.connect(base) as db:
+        db.execute("INSERT INTO cuenta_movimientos(fecha,cliente,tipo,importe,medio,hora)"
+                   " VALUES(?, '1', 'pago', 200, 'efectivo', '10:30:00')", (HOY.isoformat(),))
 
     reloj.set(datetime(2026, 11, 6, 18, 0, 0))
     arqueo = servicio.arqueo()
 
     assert arqueo.cantidad_ventas == 2
-    assert arqueo.efectivo_ventas == 1000.0
-    assert arqueo.efectivo_esperado == 2000.0
-    assert arqueo.total_esperado == 2800.0
+    assert arqueo.efectivo_ventas == 800.0
+    assert arqueo.efectivo_esperado == 1800.0
+    assert arqueo.total_esperado == 2300.0
+    dia = ServicioCierre(EstadisticasVentas(ventas), CierreRepositorio(base)).arqueo(HOY)
+    assert dia.efectivo_esperado == 800
+    assert dia.esperado == 1300
 
 
 def test_cerrar_guarda_la_diferencia_y_cierra(servicio, reloj):
@@ -179,10 +171,9 @@ def test_los_turnos_de_distintos_dias_no_se_pisan(servicio, ventas, reloj):
     assert arqueo.efectivo_esperado == 2100.0
 
 
-def test_un_movimiento_sin_hora_no_entra_en_el_turno(servicio, cuenta, reloj):
+def test_una_venta_sin_hora_no_entra_en_el_turno(servicio, ventas, reloj):
     servicio.abrir(1000, "empleado")
-    cuenta.agregar(MovimientoCuenta(
-        HOY, "1", "pago", 400, medio="efectivo", hora=""))
+    ventas.agregar(_venta(HOY, "", 400))
     reloj.set(datetime(2026, 11, 6, 18, 0, 0))
 
     arqueo = servicio.arqueo()
@@ -200,7 +191,8 @@ def test_una_venta_fiada_no_es_efectivo(servicio, ventas, reloj):
     arqueo = servicio.arqueo()
 
     assert arqueo.efectivo_ventas == 0.0
-    assert arqueo.total_esperado == 1500.0
+    assert arqueo.total_esperado == 1000.0
+    assert arqueo.esperado_por_medio.filas() == []
 
 
 def test_un_turno_cerrado_no_se_vuelve_a_cerrar(servicio, reloj):

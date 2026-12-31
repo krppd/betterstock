@@ -227,7 +227,6 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         self._armar_seccion_privacidad()
         self._armar_seccion_backups()
         self.cargar_backups()
-        self._armar_seccion_fiado()
         self._armar_seccion_cuenta()
         self._armar_seccion_plan()
         self._armar_seccion_codigos()
@@ -445,9 +444,6 @@ class VentanaConfiguracion(QDialog, VentanaBase):
         disposicion.addLayout(botones)
 
         self._agregar_seccion(grupo)
-
-    def _armar_seccion_fiado(self) -> None:
-        return
 
     def _armar_seccion_cuenta(self) -> None:
         if not self._edicion or self._autenticacion is None:

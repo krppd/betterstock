@@ -22,7 +22,6 @@ from repositories.cierre_repositorio import CierreRepositorio
 from repositories.cliente_repositorio import ClienteRepositorio
 from repositories.codigo_repositorio import CodigoRepositorio
 from repositories.comercio_repositorio import ComercioRepositorio
-from repositories.cuenta_repositorio import CuentaRepositorio
 from repositories.movimiento_repositorio import MovimientoRepositorio
 from repositories.producto_repositorio import ProductoRepositorio
 from repositories.turno_repositorio import TurnoRepositorio
@@ -35,7 +34,7 @@ from services.estadisticas_ventas import EstadisticasVentas
 from services.turnos import ServicioTurnos
 from services.gestor_anulaciones import GestorAnulaciones, registrar_servicio
 from services.gestor_comercio import GestorComercio
-from services.gestor_fiado import GestorFiado
+from services.gestor_clientes import GestorClientes
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
 from services.preferencias import ESCALA_NORMAL, escala_modo_tactil
@@ -98,16 +97,12 @@ class Aplicacion:
         self._autenticacion = Autenticacion(UsuarioRepositorio(carpeta_datos / "betterstock.db"))
         self._gestor_comercio = GestorComercio(ComercioRepositorio(carpeta_datos / "betterstock.db"))
         self._estadisticas = EstadisticasVentas(VentaRepositorio(carpeta_datos / "betterstock.db"))
-        self._fiado = GestorFiado(
-            ClienteRepositorio(carpeta_datos / "betterstock.db"),
-            CuentaRepositorio(carpeta_datos / "betterstock.db"))
+        self._clientes = GestorClientes(ClienteRepositorio(carpeta_datos / "betterstock.db"))
         self._cierre = ServicioCierre(
-            self._estadisticas, CierreRepositorio(carpeta_datos / "betterstock.db"),
-            self._fiado)
+            self._estadisticas, CierreRepositorio(carpeta_datos / "betterstock.db"))
         self._turnos = ServicioTurnos(
             TurnoRepositorio(carpeta_datos / "betterstock.db"),
-            VentaRepositorio(carpeta_datos / "betterstock.db"),
-            CuentaRepositorio(carpeta_datos / "betterstock.db"))
+            VentaRepositorio(carpeta_datos / "betterstock.db"))
         self._caja_repo = CajaMovimientoRepositorio(carpeta_datos / "betterstock.db")
         self._caja = ServicioCaja(
             self._caja_repo,
@@ -118,7 +113,7 @@ class Aplicacion:
         self._cierre.caja = self._caja
         self._turnos.caja = self._caja
         self._gestor_ventas = GestorVentas(
-            self._gestor_stock, self._estadisticas, self._fiado, self._cierre)
+            self._gestor_stock, self._estadisticas, self._cierre)
         self._anulaciones = GestorAnulaciones(
             self._gestor_ventas, CodigoRepositorio(carpeta_datos / "betterstock.db"))
         self._ventana_principal: VentanaPrincipal | None = None
@@ -128,7 +123,7 @@ class Aplicacion:
         self._autenticacion.inicializar(sembrar_iniciales=False)
         self._gestor_comercio.inicializar()
         self._estadisticas.inicializar()
-        self._fiado.inicializar()
+        self._clientes.inicializar()
         self._cierre.inicializar()
         self._turnos.inicializar()
         self._caja.inicializar()
@@ -223,7 +218,7 @@ class Aplicacion:
     def _abrir_principal(self, usuario: str, permiso: str = "") -> None:
         self._ventana_principal = VentanaPrincipal(
             self._gestor_stock, self._gestor_comercio, self._estadisticas,
-            self._cierre, usuario, self._fiado,
+            self._cierre, usuario, self._clientes,
             gestor_ventas=self._gestor_ventas, anulaciones=self._anulaciones,
             permiso=permiso, autenticacion=self._autenticacion,
             turnos=self._turnos, caja=self._caja)

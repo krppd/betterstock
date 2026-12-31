@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (
 )
 from qfluentwidgets import BodyLabel, PushButton, TableWidget
 
-from models.medio_pago import descripcion_de, es_efectivo
+from models.medio_pago import AVISO_CUENTA, descripcion_de, es_efectivo
 from models.venta_registrada import RenglonVenta, VentaRegistrada
 from services.devoluciones import registrar_devolucion
 from services.excepciones import ErrorNegocio
@@ -275,6 +275,11 @@ class VentanaDetalleVenta(QDialog, VentanaBase):
             boton.setEnabled(False)
             boton.setToolTip(YA_ANULADA)
             return
+        if self._venta.requiere_cuenta:
+            boton.setEnabled(False)
+            boton.setToolTip(AVISO_CUENTA)
+            self.ui.lblAyuda.setText(AVISO_CUENTA)
+            return
         if self._gestor_anulaciones is None:
             boton.setEnabled(False)
             boton.setToolTip(MENSAJE_SIN_SERVICIO)
@@ -288,6 +293,9 @@ class VentanaDetalleVenta(QDialog, VentanaBase):
         boton.setToolTip("Anular la venta con el código del supervisor.")
 
     def anular_venta(self) -> None:
+        if self._venta.requiere_cuenta:
+            self.mostrar_advertencia("Anular venta", AVISO_CUENTA)
+            return
         if self._gestor_anulaciones is None:
             self.mostrar_advertencia("Anular venta", MENSAJE_SIN_SERVICIO)
             return
@@ -307,7 +315,7 @@ class VentanaDetalleVenta(QDialog, VentanaBase):
         codigo, motivo = dialogo.resultado
         try:
             etiqueta = self._gestor_anulaciones.anular_con_codigo(
-                self._venta.identificador, date.today(), codigo, motivo)
+                self._venta.referencia, date.today(), codigo, motivo)
         except ErrorNegocio as error:
             self.mostrar_advertencia("Anular venta", str(error))
             return
@@ -338,10 +346,17 @@ class VentanaDetalleVenta(QDialog, VentanaBase):
             boton.setEnabled(False)
             boton.setToolTip(YA_ANULADA)
             return
+        if self._venta.requiere_cuenta:
+            boton.setEnabled(False)
+            boton.setToolTip(AVISO_CUENTA)
+            return
         boton.setEnabled(True)
         boton.setToolTip("Devolver ítems de la venta sin anular el ticket completo.")
 
     def devolucion_parcial(self) -> None:
+        if self._venta.requiere_cuenta:
+            self.mostrar_advertencia("Devolución parcial", AVISO_CUENTA)
+            return
         if self._venta.anulada:
             self.mostrar_advertencia("Devolución parcial", YA_ANULADA)
             return
@@ -361,7 +376,7 @@ class VentanaDetalleVenta(QDialog, VentanaBase):
             return
         try:
             dev = registrar_devolucion(
-                self._venta.identificador,
+                self._venta.referencia,
                 dialogo.items_a_devolver,
                 usuario=self._venta.usuario or "vendedor",
                 motivo=dialogo.motivo,

@@ -14,7 +14,6 @@ from models.venta_registrada import PagoVenta
 from repositories.categoria_repositorio import CategoriaRepositorio
 from repositories.cierre_repositorio import CierreRepositorio
 from repositories.codigo_repositorio import CodigoRepositorio
-from repositories.cuenta_repositorio import CuentaRepositorio
 from repositories.movimiento_repositorio import MovimientoRepositorio
 from repositories.producto_repositorio import ProductoRepositorio
 from repositories.sqlite import conectar
@@ -89,7 +88,7 @@ def _armar(tmp_path):
     estadisticas.inicializar()
     cierres = CierreRepositorio(base)
     cierres.inicializar()
-    ventas = GestorVentas(stock, estadisticas, None, cierres)
+    ventas = GestorVentas(stock, estadisticas, cierres)
     codigos = CodigoRepositorio(base)
     codigos.inicializar()
     anulaciones = GestorAnulaciones(ventas, codigos)
@@ -132,10 +131,8 @@ def _armar_completo(tmp_path):
     servicio_cierre = ServicioCierre(estadisticas, cierres)
     turnos = TurnoRepositorio(base)
     turnos.inicializar()
-    cuenta = CuentaRepositorio(base)
-    cuenta.inicializar()
-    servicio_turnos = ServicioTurnos(turnos, VentaRepositorio(base), cuenta)
-    ventas = GestorVentas(stock, estadisticas, None, cierres)
+    servicio_turnos = ServicioTurnos(turnos, VentaRepositorio(base))
+    ventas = GestorVentas(stock, estadisticas, cierres)
     codigos = CodigoRepositorio(base)
     codigos.inicializar()
     anulaciones = GestorAnulaciones(ventas, codigos)
@@ -600,7 +597,7 @@ def test_arqueo_cierre_resta_devolucion_si_fue_efectivo(tmp_path):
     assert cierre.esperado == 20000.0
 
 
-def test_arqueo_cierre_no_toca_efectivo_si_fue_tarjeta_o_fiado(tmp_path):
+def test_arqueo_cierre_no_toca_efectivo_si_fue_tarjeta(tmp_path):
     base, _, ventas, _, _, _, servicio_cierre, _ = _armar_completo(tmp_path)
     hoy = date.today()
     ventas.agregar_producto("1001", 2)
@@ -640,7 +637,7 @@ def test_arqueo_turno_resta_devolucion_si_fue_efectivo(tmp_path):
     assert arqueo.total_esperado == 25000.0
 
 
-def test_arqueo_turno_no_toca_efectivo_si_fue_tarjeta_o_fiado(tmp_path):
+def test_arqueo_turno_no_toca_efectivo_si_fue_tarjeta(tmp_path):
     base, _, ventas, _, _, _, _, servicio_turnos = _armar_completo(tmp_path)
     hoy = date.today()
     servicio_turnos.abrir(5000.0, "cajero")
@@ -868,8 +865,7 @@ def test_error_lectura_devoluciones_registra_warning_y_no_explota(tmp_path, capl
     def _conectar_roto(*args, **kwargs):
         raise sqlite3.OperationalError("error de lectura simulado")
 
-    monkeypatch.setattr("services.cierre_caja.conectar", _conectar_roto)
-    monkeypatch.setattr("services.turnos.conectar", _conectar_roto)
+    monkeypatch.setattr("services.arqueo.conectar", _conectar_roto)
 
     with caplog.at_level("WARNING"):
         cierre = servicio_cierre.arqueo(date.today())

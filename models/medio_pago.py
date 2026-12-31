@@ -14,19 +14,25 @@ MEDIOS: tuple[tuple[str, str], ...] = (
     ("Crédito", METODO_CREDITO),
     ("MercadoPago", METODO_MP),
     ("Transferencia", METODO_TRANSFERENCIA),
-    ("Fiado", METODO_FIADO),
 )
 
 MEDIO_DESCONOCIDO = "desconocido"
+AVISO_CUENTA = "Esta operación afecta una cuenta corriente. Usá BetterStock Mensual."
 
 
 def nombre_de(codigo: str) -> str:
+    if es_fiado(codigo):
+        return "Fiado"
     if codigo == METODO_MIXTO:
         return "Mixto"
     for etiqueta, valor in MEDIOS:
         if valor == codigo:
             return etiqueta
     return MEDIO_DESCONOCIDO
+
+
+def es_fiado(codigo: str) -> bool:
+    return (codigo or "").strip().casefold() == METODO_FIADO
 
 
 def es_efectivo(codigo: str) -> bool:

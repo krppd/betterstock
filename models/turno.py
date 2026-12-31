@@ -10,6 +10,18 @@ from models.entidad import Entidad
 FORMATO_FECHA = "%d/%m/%Y"
 
 
+@dataclass(frozen=True)
+class IntervaloTurno:
+    inicio: tuple[date, str]
+    fin: tuple[date, str]
+    incluir_fin: bool
+
+    def contiene(self, fecha: date, hora: str) -> bool:
+        punto = (fecha, hora)
+        return bool(hora) and self.inicio <= punto and (
+            punto <= self.fin if self.incluir_fin else punto < self.fin)
+
+
 class Turno(Entidad):
     COLUMNAS: tuple[str, ...] = (
         "id", "fecha_apertura", "hora_apertura", "usuario_apertura",
@@ -159,6 +171,15 @@ class Turno(Entidad):
             return ""
         return f"{self._fecha_cierre.strftime(FORMATO_FECHA)} {self._hora_cierre[:5]}"
 
+    def intervalo(self, ahora: datetime) -> IntervaloTurno:
+        inicio = self.fecha_apertura, self.hora_apertura
+        if self.cerrado and self.fecha_cierre is not None:
+            return IntervaloTurno(inicio, (self.fecha_cierre, self.hora_cierre), False)
+        fin = ahora.date(), ahora.strftime("%H:%M:%S")
+        if ahora.date() <= self.fecha_apertura:
+            fin = self.fecha_apertura, "23:59:59"
+        return IntervaloTurno(inicio, fin, True)
+
     def asignar_id(self, id_turno: int) -> None:
         if self._id_turno is not None:
             raise ValueError("El turno ya tiene un número asignado.")
@@ -239,7 +260,6 @@ class ArqueoTurno:
     esperado_por_medio: ResumenMedios
     cantidad_ventas: int
     ventas_efectivo_brutas: float = 0.0
-    cobros_fiado: float = 0.0
     egresos: float = 0.0
     ingresos: float = 0.0
     devoluciones_total: float = 0.0

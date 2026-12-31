@@ -21,7 +21,6 @@ from models.medio_pago import METODO_EFECTIVO, METODO_MP, METODO_TRANSFERENCIA
 from models.producto import Producto
 from repositories.categoria_repositorio import CategoriaRepositorio
 from repositories.cliente_repositorio import ClienteRepositorio
-from repositories.cuenta_repositorio import CuentaRepositorio
 from repositories.movimiento_repositorio import MovimientoRepositorio
 from repositories.producto_repositorio import ProductoRepositorio
 from repositories.usuario_repositorio import UsuarioRepositorio
@@ -30,7 +29,7 @@ from models.usuario import Usuario
 from services.autenticacion import Autenticacion
 from services.estadisticas_ventas import EstadisticasVentas
 from services.gestor_comercio import GestorComercio
-from services.gestor_fiado import GestorFiado
+from services.gestor_clientes import GestorClientes
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
 from ui.estilos import aplicar_tema
@@ -86,23 +85,22 @@ def _ambiente(carpeta: Path, datos_extremos: bool = False):
         ))
     estadisticas = EstadisticasVentas(VentaRepositorio(base))
     estadisticas.inicializar()
-    fiado = GestorFiado(ClienteRepositorio(base), CuentaRepositorio(base))
-    fiado.inicializar()
-    for nombre, telefono, limite in (
-        ("María González", "1166666666", 50000.0),
-        ("Juan Pérez", "1177777777", 25000.0),
+    clientes = GestorClientes(ClienteRepositorio(base))
+    clientes.inicializar()
+    for nombre, telefono in (
+        ("María González", "1166666666"),
+        ("Juan Pérez", "1177777777"),
     ):
-        fiado.guardar_cliente(nombre, telefono, limite)
+        clientes.guardar_cliente(nombre, telefono)
     autenticacion = Autenticacion(UsuarioRepositorio(base))
     autenticacion.inicializar()
     autenticacion.crear_usuario(
         "captura", "clave-captura", Usuario.PERMISO_ADMIN)
     comercio = GestorComercio.__new__(GestorComercio)
-    return stock, estadisticas, fiado, autenticacion, comercio
+    return stock, estadisticas, clientes, autenticacion, comercio
 
 
-def _ventas_historicas(stock: GestorStock, estadisticas: EstadisticasVentas,
-                       fiado: GestorFiado) -> tuple[GestorVentas, object]:
+def _ventas_historicas(stock: GestorStock, estadisticas: EstadisticasVentas) -> tuple[GestorVentas, object]:
     hoy = date.today()
     historial = (
         (hoy, "1001", 2, METODO_EFECTIVO),
@@ -112,11 +110,11 @@ def _ventas_historicas(stock: GestorStock, estadisticas: EstadisticasVentas,
     )
     comprobante = None
     for fecha, codigo, cantidad, medio in historial:
-        ventas = GestorVentas(stock, estadisticas, fiado)
+        ventas = GestorVentas(stock, estadisticas)
         ventas.agregar_producto(codigo)
         ventas.venta.items[0].cantidad = cantidad
         comprobante = ventas.cobrar(fecha, medio_pago=medio, usuario="cajero")
-    return GestorVentas(stock, estadisticas, fiado), comprobante
+    return GestorVentas(stock, estadisticas), comprobante
 
 
 def _ancho_disponible(widget: QWidget) -> int:
@@ -301,14 +299,14 @@ def main() -> int:
     detalle: list[str] = []
 
     with tempfile.TemporaryDirectory() as temporal:
-        stock, estadisticas, fiado, autenticacion, comercio = _ambiente(Path(temporal), args.datos_extremos)
-        ventas, comprobante = _ventas_historicas(stock, estadisticas, fiado)
+        stock, estadisticas, clientes, autenticacion, comercio = _ambiente(Path(temporal), args.datos_extremos)
+        ventas, comprobante = _ventas_historicas(stock, estadisticas)
         ventas.agregar_producto("1001")
         ventas.agregar_producto("1004")
         if args.datos_extremos:
             ventas.agregar_producto("9999")
 
-        principal = VentanaPrincipal(stock, comercio, estadisticas, None, "cajero", fiado)
+        principal = VentanaPrincipal(stock, comercio, estadisticas, None, "cajero", clientes)
         _ajustar_tamano(principal, args.minimo)
         principal.show()
         QTest.qWait(1500)
@@ -316,7 +314,7 @@ def main() -> int:
         print("principal")
         _revisar(principal, problemas, detalle)
 
-        ventana_ventas = VentanaVentas(ventas, comercio, "cajero", fiado)
+        ventana_ventas = VentanaVentas(ventas, comercio, "cajero")
         _ajustar_tamano(ventana_ventas, args.minimo)
         ventana_ventas.show()
         ventana_ventas.al_mostrar()
@@ -326,11 +324,11 @@ def main() -> int:
         _revisar(ventana_ventas, problemas, detalle)
 
         ventanas = {
-            "cobro": lambda: VentanaCobro(ventas.venta, fiado),
+            "cobro": lambda: VentanaCobro(ventas.venta),
             "productos": lambda: VentanaProductos(stock),
             "consulta": lambda: VentanaConsulta(stock),
             "login": lambda: VentanaLogin(autenticacion),
-            "clientes": lambda: VentanaClientes(fiado, "cajero"),
+            "clientes": lambda: VentanaClientes(clientes),
             "movimientos": lambda: VentanaMovimientos(stock),
             "reportes": lambda: VentanaReportes(stock),
             "alertas": lambda: VentanaAlertas(stock),

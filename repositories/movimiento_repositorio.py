@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
+import sqlite3
 
 from config import DATA_DIR
 from models.movimiento import Movimiento
-from repositories.sqlite import a_iso, conectar, de_iso, ruta_db
+from repositories.sqlite import conectar, de_iso, ruta_db, transaccion_escritura
 
 
 def _fila(fila) -> dict[str, str]:
@@ -48,24 +50,26 @@ class MovimientoRepositorio:
                 continue
         return movimientos
 
-    def agregar(self, movimiento: Movimiento) -> Movimiento:
+    def agregar(self, movimiento: Movimiento, *,
+                conexion: sqlite3.Connection | None = None) -> Movimiento:
         if movimiento.id_movimiento is not None:
             raise ValueError("El movimiento ya tiene un número asignado.")
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            cursor = conexion.execute(
+        fecha = movimiento.fecha
+        if isinstance(fecha, datetime):
+            fecha = fecha.date()
+        with transaccion_escritura(self._ruta_archivo, conexion) as db:
+            cursor = db.execute(
                 "INSERT INTO movimientos(fecha, codigo_producto, tipo, cantidad, motivo)"
                 " VALUES (?, ?, ?, ?, ?)",
                 (
-                    a_iso(movimiento.fecha_texto),
+                    fecha.isoformat(),
                     movimiento.codigo_producto,
                     movimiento.tipo,
                     movimiento.cantidad,
                     movimiento.motivo,
                 ),
             )
-            movimiento.asignar_id(cursor.lastrowid)
-            conexion.commit()
-        finally:
-            conexion.close()
+            if cursor.rowcount != 1:
+                raise sqlite3.IntegrityError("No se registró el movimiento de stock.")
+        movimiento.asignar_id(cursor.lastrowid)
         return movimiento

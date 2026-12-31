@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 
+from models import calculos_venta
 from models.producto import Producto
 from utils.formato import es_cantidad, formatear_cantidad, formatear_dinero, redondear_cantidad
 
@@ -115,7 +116,7 @@ class ItemVenta:
 
     @property
     def subtotal(self) -> float:
-        return self._precio_unitario * self._cantidad * (1 - self._descuento / 100)
+        return calculos_venta.subtotal(self._precio_unitario, self._cantidad, self._descuento)
 
     @property
     def descuento(self) -> float:
@@ -139,9 +140,7 @@ class ItemVenta:
 
     @property
     def iva(self) -> float:
-        if not self._alicuota_iva:
-            return 0.0
-        return self.subtotal - self.subtotal / (1 + self._alicuota_iva / 100)
+        return calculos_venta.iva_incluido(self.subtotal, self._alicuota_iva)
 
     @property
     def neto(self) -> float:
@@ -191,20 +190,24 @@ class Venta:
         self._recargo = self._validar_porcentaje(float(valor), "El recargo")
 
     @property
+    def totales(self) -> calculos_venta.TotalesVenta:
+        return calculos_venta.totales(self._items.values(), self._descuento_global, self._recargo)
+
+    @property
     def subtotal(self) -> float:
-        return sum(item.subtotal for item in self._items.values())
+        return self.totales.subtotal
 
     @property
     def monto_descuento_global(self) -> float:
-        return self.subtotal * self._descuento_global / 100
+        return self.totales.descuento
 
     @property
     def monto_recargo(self) -> float:
-        return (self.subtotal - self.monto_descuento_global) * self._recargo / 100
+        return self.totales.recargo
 
     @property
     def total(self) -> float:
-        return round(self.subtotal - self.monto_descuento_global + self.monto_recargo, 2)
+        return self.totales.total
 
     def esta_vacia(self) -> bool:
         return not self._items

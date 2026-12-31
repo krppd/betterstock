@@ -1,11 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller spec for the BetterStock free edition (Windows build target).
 #
-# Build locally:
-#   python -m venv .venv
-#   .\.venv\Scripts\activate
-#   pip install -r requirements.txt pyinstaller
-#   pyinstaller --noconfirm BetterStock.spec
 #
 # The version comes from BETTERSTOCK_VERSION (set by CI from the tag) or
 # config.APP_VERSION. The metadata has to be set on every binary so the
@@ -15,6 +10,7 @@ import os
 import re
 import sys
 import tempfile
+from importlib.util import find_spec
 from pathlib import Path
 
 root = Path(SPECPATH).resolve()
@@ -23,6 +19,11 @@ sys.path.insert(0, str(root))
 from config import APP_VERSION  # noqa: E402
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules  # noqa: E402
 from PyInstaller.utils.win32 import versioninfo  # noqa: E402
+
+if find_spec("bst_core") is None or find_spec("bst_core.bst_core") is None:
+    raise SystemExit(
+        "Falta la extensión nativa bst_core. Compilala con maturin antes de PyInstaller."
+    )
 
 block_cipher = None
 
@@ -99,6 +100,8 @@ datas = [
 # Collect submodules that PyInstaller may miss (Qt backends, crypto, etc.).
 hiddenimports = [
     "bcrypt",
+    "bst_core",
+    "bst_core.bst_core",
     "PyQt6.QtSvg",
     "PyQt6.QtPrintSupport",
     "sqlite3",

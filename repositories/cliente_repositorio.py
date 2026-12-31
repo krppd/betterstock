@@ -4,17 +4,14 @@ from pathlib import Path
 
 from config import DATA_DIR
 from models.cliente import Cliente
-from repositories.sqlite import conectar, ruta_db
+from repositories.sqlite import conectar, ruta_db, transaccion_escritura
 
 
 def _fila(fila) -> dict[str, str]:
     return {clave: "" if fila[clave] is None else str(fila[clave]) for clave in Cliente.COLUMNAS}
 
 
-_COLUMNAS = (
-    "codigo, nombre, telefono, limite, activo,"
-    " doc_tipo, doc_nro, cond_iva, email"
-)
+_COLUMNAS = ", ".join(Cliente.COLUMNAS)
 
 
 class ClienteRepositorio:
@@ -83,13 +80,12 @@ class ClienteRepositorio:
         conexion = conectar(ruta_db(self._ruta_archivo))
         try:
             cursor = conexion.execute(
-                "INSERT INTO clientes(nombre, telefono, limite, activo,"
+                "INSERT INTO clientes(nombre, telefono, activo,"
                 " doc_tipo, doc_nro, cond_iva, email)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     cliente.nombre,
                     cliente.telefono,
-                    cliente.limite,
                     1 if cliente.activo else 0,
                     cliente.doc_tipo,
                     cliente.doc_nro,
@@ -110,19 +106,18 @@ class ClienteRepositorio:
         conexion = conectar(ruta_db(self._ruta_archivo))
         try:
             conexion.execute(
-                "INSERT INTO clientes(codigo, nombre, telefono, limite, activo,"
+                "INSERT INTO clientes(codigo, nombre, telefono, activo,"
                 " doc_tipo, doc_nro, cond_iva, email)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(codigo) DO UPDATE SET"
                 " nombre=excluded.nombre, telefono=excluded.telefono,"
-                " limite=excluded.limite, activo=excluded.activo,"
+                " activo=excluded.activo,"
                 " doc_tipo=excluded.doc_tipo, doc_nro=excluded.doc_nro,"
                 " cond_iva=excluded.cond_iva, email=excluded.email",
                 (
                     cliente.codigo,
                     cliente.nombre,
                     cliente.telefono,
-                    cliente.limite,
                     1 if cliente.activo else 0,
                     cliente.doc_tipo,
                     cliente.doc_nro,
@@ -133,3 +128,7 @@ class ClienteRepositorio:
             conexion.commit()
         finally:
             conexion.close()
+
+    def desactivar(self, codigo: str) -> bool:
+        with transaccion_escritura(self._ruta_archivo) as db:
+            return db.execute("UPDATE clientes SET activo=0 WHERE codigo=?", (codigo,)).rowcount == 1

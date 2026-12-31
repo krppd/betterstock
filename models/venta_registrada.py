@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import cached_property
 
-from models import medio_pago
+from models import calculos_venta, medio_pago
 from models.entidad import Entidad
 from models.venta import Venta
 from utils.formato import cantidad_a_texto, diferencia as diferencia_montos
@@ -35,13 +37,11 @@ class RenglonVenta:
 
     @property
     def subtotal(self) -> float:
-        return self.precio_unitario * self.cantidad * (1 - self.descuento / 100)
+        return calculos_venta.subtotal(self.precio_unitario, self.cantidad, self.descuento)
 
     @property
     def iva(self) -> float:
-        if not self.alicuota_iva:
-            return 0.0
-        return self.subtotal - self.subtotal / (1 + self.alicuota_iva / 100)
+        return calculos_venta.iva_incluido(self.subtotal, self.alicuota_iva)
 
 
 @dataclass(frozen=True)
@@ -57,12 +57,12 @@ class PagoVenta:
             raise ValueError("El pago no tiene medio de pago.")
         object.__setattr__(self, "medio", medio)
         importe = round(float(self.importe), 2)
-        if importe <= 0:
+        if not math.isfinite(importe) or importe <= 0:
             raise ValueError("El importe del pago debe ser mayor a 0.")
         object.__setattr__(self, "importe", importe)
         if medio == medio_pago.METODO_EFECTIVO:
             recibido = float(self.recibido or importe)
-            if recibido < importe:
+            if not math.isfinite(recibido) or recibido < importe:
                 raise ValueError("El efectivo recibido es menor al importe aplicado.")
         else:
             recibido = importe
@@ -72,6 +72,10 @@ class PagoVenta:
     @property
     def vuelto(self) -> float:
         return round(float(diferencia_montos(self.recibido, self.importe)), 2)
+
+
+def requiere_cuenta(medio: str, pagos: tuple[PagoVenta, ...]) -> bool:
+    return medio_pago.es_fiado(medio) or any(medio_pago.es_fiado(pago.medio) for pago in pagos)
 
 
 def _serializar_pagos(pagos: tuple[PagoVenta, ...]) -> str:
@@ -141,7 +145,7 @@ def _cantidad(valor, defecto: float = 0.0) -> float:
         cantidad = float(str(valor).strip().replace(",", "."))
     except (TypeError, ValueError) as error:
         raise ValueError(f"Detalle de venta con cantidad inválida: {valor!r}") from error
-    return redondear_cantidad(cantidad)
+    return cantidad
 
 
 def _serializar_detalle(renglones) -> str:
@@ -290,7 +294,8 @@ class VentaRegistrada(Entidad):
                  monto_recibido: float = 0.0, vuelto: float = 0.0,
                  estado: str = ESTADO_ACTIVA, medio_pago: str = "",
                  datos_pago: str = "", usuario: str = "", cliente: str = "",
-                 pagos: tuple[PagoVenta, ...] = ()) -> None:
+                 pagos: tuple[PagoVenta, ...] = (), *, id_venta: int | None = None) -> None:
+        self.id_venta = id_venta
         self._fecha = fecha
         self._hora = hora
         self._total = total
@@ -304,6 +309,7 @@ class VentaRegistrada(Entidad):
         self._datos_pago = datos_pago
         self._usuario = usuario
         self._cliente = cliente.strip()
+        self._requiere_cuenta = requiere_cuenta(medio_pago, pagos)
         self._pagos: tuple[PagoVenta, ...] = ()
         if pagos:
             self._pagos = tuple(pagos)
@@ -323,18 +329,15 @@ class VentaRegistrada(Entidad):
         efectivo = [
             pago for pago in self._pagos if pago.medio == medio_pago.METODO_EFECTIVO
         ]
-        self._monto_recibido = round(sum(pago.recibido for pago in efectivo), 2)
-        self._vuelto = round(sum(pago.vuelto for pago in efectivo), 2)
+        self._monto_recibido, self._vuelto = calculos_venta.efectivo(efectivo)
 
     @property
     def pagos(self) -> tuple[PagoVenta, ...]:
         return self._pagos
 
     @property
-    def importe_fiado(self) -> float:
-        return round(sum(
-            pago.importe for pago in self._pagos
-            if pago.medio == medio_pago.METODO_FIADO), 2)
+    def requiere_cuenta(self) -> bool:
+        return self._requiere_cuenta
 
     @property
     def cliente(self) -> str:
@@ -436,21 +439,25 @@ class VentaRegistrada(Entidad):
     def recargo(self) -> float:
         return self._recargo
 
-    @property
-    def subtotal_detalle(self) -> float:
-        return sum(renglon.subtotal for renglon in self._detalle)
+    @cached_property
+    def _totales_detalle(self) -> calculos_venta.TotalesVenta:
+        return calculos_venta.totales(self._detalle, self._descuento_global, self._recargo)
 
     @property
+    def subtotal_detalle(self) -> float:
+        return self._totales_detalle.subtotal
+
+    @cached_property
     def iva_detalle(self) -> float:
         return sum(renglon.iva for renglon in self._detalle)
 
     @property
     def monto_descuento_global(self) -> float:
-        return self.subtotal_detalle * self._descuento_global / 100
+        return self._totales_detalle.descuento
 
     @property
     def monto_recargo(self) -> float:
-        return (self.subtotal_detalle - self.monto_descuento_global) * self._recargo / 100
+        return self._totales_detalle.recargo
 
     @property
     def alicuota_promedio(self) -> float:
@@ -472,6 +479,10 @@ class VentaRegistrada(Entidad):
     @property
     def identificador(self) -> str:
         return f"{self._fecha.isoformat()} {self._hora}"
+
+    @property
+    def referencia(self) -> str:
+        return str(self.id_venta) if self.id_venta is not None else self.identificador
 
     @property
     def fecha_texto(self) -> str:
@@ -499,6 +510,10 @@ class VentaRegistrada(Entidad):
     @classmethod
     def from_dict(cls, datos: dict[str, str]) -> VentaRegistrada:
         fecha = datetime.strptime(datos.get("fecha") or "", FORMATO_FECHA).date()
+        return cls.desde_campos(fecha, datos)
+
+    @classmethod
+    def desde_campos(cls, fecha: date, datos: dict) -> VentaRegistrada:
         detalle = leer_detalle(datos.get("detalle") or "")
         return cls(
             fecha, datos.get("hora") or "", float(datos.get("total") or 0), detalle,
@@ -512,4 +527,5 @@ class VentaRegistrada(Entidad):
             usuario=datos.get("usuario") or "",
             cliente=datos.get("cliente") or "",
             pagos=leer_pagos(datos.get("pagos") or ""),
+            id_venta=int(datos["id"]) if datos.get("id") else None,
         )

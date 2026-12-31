@@ -12,15 +12,15 @@ This is the free, MIT-licensed edition. Fixes and improvements are developed her
 ## Features
 
 - **Inventory**: Manage products with cost price, sale price, minimum stock alerts, categories, and stock counts. Search by barcode or name.
-- **Point of Sale**: Barcode scanner or keyboard input, one payment method per sale (cash, Mercado Pago, bank transfer, or store credit), discounts, and sale cancellations authorized via supervisor code.
+- **Point of Sale**: Barcode scanner or keyboard input, payments in cash, Mercado Pago, or bank transfer, split payments, discounts, and sale cancellations authorized via supervisor code.
 - **Cash Register**: Shift opening and closing, cash inflows/outflows, reconciliation between expected and counted balances, and automatic local backup upon closing.
-- **Customers & Store Credit (Fiados)**: Customer profiles with name, phone, credit limit, tax condition, and running balance history.
+- **Customers**: Customer profiles with name, phone, tax condition, and billing details. Store credit (Fiados) and current accounts moved to BetterStock Mensual: this edition keeps historical records readable but does not allow new fiado sales or changes to those accounts.
 - **Statistics & Reports**: Daily sales, average ticket, units sold, and best-selling products over the last 12 months, plus stock valuation and a movement history you can filter.
 - **CSV Import & Local Backups**: Bulk product import via CSV and on-demand database backups stored on the local machine.
 - **Ticket Printing**: Print receipts with the default system printer. If printing fails, the sale is still recorded (direct ESC/POS thermal printer drivers are not included in this repository).
 - **Single Administrator**: Includes one administrator account created on first run, with password management.
 
-> A commercial edition with advanced features (extended store credit tools, advanced analytics, cloud backups, and more) is available at [betterstock.tech](https://betterstock.tech).
+> A commercial edition with advanced features (Fiados and current accounts, advanced analytics, cloud backups, and more) is available at [betterstock.tech](https://betterstock.tech).
 
 ## Download
 
@@ -74,6 +74,7 @@ betterstock/
 ├── app.py              Application entry point
 ├── config.py           Project paths
 ├── requirements.txt    Runtime dependencies
+├── core/               Rust/PyO3 native core (bst_core), built with Maturin
 ├── models/             Domain entities (Producto, Movimiento, Usuario, Venta, Comercio) and CUIT/CUIL validation
 ├── repositories/       SQLite persistence and schema migrations
 ├── services/           Business logic, CSV import, statistics, and ticket printing
@@ -116,10 +117,19 @@ imports and marked manual blocks in files it regenerates. Never invoke
 
 ## Tests & Contributing
 
-To run the test suite and the WCAG/layout visual verifiers:
+The Rust extension is optional when running from source (the app falls back to
+Python), but the Windows build requires it. To build it before testing:
 
 ```powershell
-python -m pip install -r requirements-dev.txt
+pip install -r requirements-dev.txt
+maturin build --release --locked --manifest-path core\Cargo.toml --interpreter python
+$wheel = Get-ChildItem core\target\wheels\bst_core-*.whl | Select-Object -First 1
+pip install --force-reinstall --no-deps $wheel.FullName
+```
+
+Then run the test suite and the WCAG/layout visual verifiers:
+
+```powershell
 python -m pytest tests/ -q -p no:randomly
 python scripts\verificar_todo.py
 ```

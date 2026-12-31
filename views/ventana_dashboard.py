@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import logging
 from datetime import date, timedelta
 from typing import Any
 
@@ -50,7 +51,6 @@ from qfluentwidgets import (
 
 from config import RECURSOS_DIR
 from services.estadisticas_ventas import EstadisticasVentas
-from services.gestor_fiado import GestorFiado
 from services.gestor_stock import GestorStock
 from ui.estilos import (
     ESCALA_NORMAL,
@@ -610,14 +610,12 @@ class WorkerCargaDashboard(QRunnable):
         periodo: str,
         estadisticas: EstadisticasVentas | None,
         gestor_stock: GestorStock | None,
-        fiado: GestorFiado | None,
     ) -> None:
         super().__init__()
         self.id_carga = id_carga
         self.periodo = periodo
         self._estadisticas = estadisticas
         self._gestor_stock = gestor_stock
-        self._fiado = fiado
         self.signals = CargaDashboardSignals()
 
     def run(self) -> None:
@@ -653,65 +651,39 @@ class WorkerCargaDashboard(QRunnable):
         var_unidades_txt = ""
         var_unidades_pos = True
 
-        if self._estadisticas:
-            try:
-                res = self._estadisticas.resumen(desde, hasta)
-                total_ventas = float(res.total)
-                cant_pedidos = int(res.cantidad_ventas)
-                ticket_promedio = float(res.ticket_promedio)
-                unidades_vendidas = float(res.unidades)
-            except Exception:
-                pass
-
         puntos_grafico: list[tuple[str, float]] = []
+        filas_ventas: list[dict[str, Any]] = []
+        filas_top: list[dict[str, Any]] = []
         if self._estadisticas:
             try:
-                totales_dia = self._estadisticas.total_por_dia(desde, hasta)
-                for dia, total in totales_dia:
-                    puntos_grafico.append((dia.strftime("%d/%m"), float(total)))
+                informe = self._estadisticas.informe(desde, hasta)
+                res = informe.resumen
+                total_ventas = res.total
+                cant_pedidos = res.cantidad_ventas
+                ticket_promedio = res.ticket_promedio
+                unidades_vendidas = res.unidades
+                puntos_grafico = [(dia.strftime("%d/%m"), total)
+                                  for dia, total in informe.total_por_dia()]
+                for idx, v in enumerate(informe.recientes(4), 1):
+                    metodo = v.medio_pago or "Efectivo"
+                    filas_ventas.append({
+                        "titulo": f"Venta #{v.id_venta}" if v.id_venta is not None else f"Venta {idx}",
+                        "subtitulo": f"{v.fecha:%d/%m} {v.hora[:5]} · {metodo}",
+                        "derecha": formatear_dinero(v.total),
+                    })
+                for item in informe.productos[:4]:
+                    filas_top.append({
+                        "titulo": item.nombre,
+                        "subtitulo": f"Cód. {item.codigo} · {formatear_cantidad(item.unidades)} un.",
+                        "derecha": formatear_dinero(item.total),
+                    })
             except Exception:
-                pass
+                logging.getLogger(__name__).exception("No se pudo cargar el informe de ventas")
 
         if not puntos_grafico:
             for i in range(min(7, dias_atras)):
                 d = hoy - timedelta(days=(min(7, dias_atras) - 1 - i))
                 puntos_grafico.append((d.strftime("%d/%m"), 0.0))
-
-        filas_ventas: list[dict[str, Any]] = []
-        if self._estadisticas:
-            try:
-                ventas = self._estadisticas.ventas_del_periodo(desde, hasta)
-                if ventas:
-                    ventas_recientes = list(reversed(ventas))[:4]
-                    for idx, v in enumerate(ventas_recientes):
-                        num_id = getattr(v, "id", None)
-                        id_txt = f"Venta #{num_id}" if num_id is not None else f"Venta {idx + 1}"
-                        fecha_str = v.fecha.strftime("%d/%m")
-                        hora_str = str(v.hora)[:5] if v.hora else ""
-                        metodo = str(v.medio_pago or "Efectivo")
-                        sub = f"{fecha_str} {hora_str} · {metodo}".strip()
-                        filas_ventas.append({
-                            "titulo": id_txt,
-                            "subtitulo": sub,
-                            "derecha": formatear_dinero(v.total),
-                        })
-            except Exception:
-                pass
-
-        filas_top: list[dict[str, Any]] = []
-        if self._estadisticas:
-            try:
-                top = self._estadisticas.mas_vendidos(desde, hasta, limite=4)
-                if top:
-                    for item in top:
-                        sub = f"Cód. {item.codigo} · {formatear_cantidad(item.unidades)} un."
-                        filas_top.append({
-                            "titulo": str(item.nombre),
-                            "subtitulo": sub,
-                            "derecha": formatear_dinero(item.total),
-                        })
-            except Exception:
-                pass
 
         filas_alertas: list[dict[str, Any]] = []
         if self._gestor_stock:
@@ -726,21 +698,6 @@ class WorkerCargaDashboard(QRunnable):
                             "subtitulo": sub,
                             "derecha": f"{formatear_cantidad(p.stock_actual)} un.",
                             "es_cero": es_cero,
-                        })
-            except Exception:
-                pass
-
-        filas_clientes: list[dict[str, Any]] = []
-        if self._fiado:
-            try:
-                deudores = self._fiado.deudores()[:4]
-                if deudores:
-                    for c, saldo in deudores:
-                        sub = f"Tel: {c.telefono}" if c.telefono else "Cliente registrado"
-                        filas_clientes.append({
-                            "titulo": str(c.nombre),
-                            "subtitulo": sub,
-                            "derecha": formatear_dinero(saldo),
                         })
             except Exception:
                 pass
@@ -763,7 +720,6 @@ class WorkerCargaDashboard(QRunnable):
             "filas_ventas": filas_ventas,
             "filas_top": filas_top,
             "filas_alertas": filas_alertas,
-            "filas_clientes": filas_clientes,
         }
         try:
             self.signals.datos_listos.emit(datos)
@@ -781,14 +737,12 @@ class DashboardPrincipalWidget(QWidget):
         self,
         gestor_stock: GestorStock,
         estadisticas: EstadisticasVentas,
-        fiado: GestorFiado | None = None,
         usuario: str = "Admin",
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._gestor_stock = gestor_stock
         self._estadisticas = estadisticas
-        self._fiado = fiado
         self._usuario = usuario
         self._periodo_actual = "30d"
         self._id_carga = 0
@@ -931,7 +885,6 @@ class DashboardPrincipalWidget(QWidget):
         self.tablaVentas = ListaActividadWidget()
         self.tablaTop = ListaActividadWidget()
         self.tablaAlertas = ListaActividadWidget()
-        self.tablaClientes = ListaActividadWidget()
 
         grid_actividad = QGridLayout()
         grid_actividad.setSpacing(_px(14))
@@ -949,8 +902,8 @@ class DashboardPrincipalWidget(QWidget):
             0,
             1,
         )
-        grid_actividad.addWidget(self._crear_tarjeta_actividad("Alertas de stock", self.tablaAlertas), 1, 0)
-        grid_actividad.addWidget(self._crear_tarjeta_actividad("Clientes con saldo", self.tablaClientes), 1, 1)
+        grid_actividad.addWidget(
+            self._crear_tarjeta_actividad("Alertas de stock", self.tablaAlertas), 1, 0, 1, 2)
 
         layout_cont.addLayout(grid_actividad)
 
@@ -1003,7 +956,7 @@ class DashboardPrincipalWidget(QWidget):
             for tarjeta, tipo in self._kpis:
                 tarjeta.set_colores(_acento(tipo), _pastilla(tipo))
                 tarjeta._aplicar_estilos()
-            for lista in (self.tablaVentas, self.tablaTop, self.tablaAlertas, self.tablaClientes):
+            for lista in (self.tablaVentas, self.tablaTop, self.tablaAlertas):
                 lista._aplicar_estilos()
             if self._ultimos_datos is not None:
                 self._aplicar_datos_dashboard(self._ultimos_datos)
@@ -1028,7 +981,6 @@ class DashboardPrincipalWidget(QWidget):
             self._periodo_actual,
             self._estadisticas,
             self._gestor_stock,
-            self._fiado,
         )
         worker.signals.datos_listos.connect(self._aplicar_datos_dashboard)
         self._worker_actual = worker
@@ -1064,7 +1016,6 @@ class DashboardPrincipalWidget(QWidget):
         self._cargar_tabla_ventas(datos["filas_ventas"])
         self._cargar_tabla_top_productos(datos["filas_top"])
         self._cargar_tabla_alertas(datos["filas_alertas"])
-        self._cargar_tabla_clientes(datos["filas_clientes"])
 
     def _cargar_tabla_ventas(self, filas: list[dict[str, Any]] | None = None) -> None:
         self.tablaVentas.limpiar()
@@ -1096,22 +1047,6 @@ class DashboardPrincipalWidget(QWidget):
                 subtitulo=item["subtitulo"],
                 derecha=item["derecha"],
                 color_derecha=color("texto"),
-            )
-
-    def _cargar_tabla_clientes(self, filas: list[dict[str, Any]] | None = None) -> None:
-        self.tablaClientes.limpiar()
-        items = filas if filas is not None else []
-        if not items:
-            self.tablaClientes.mostrar_vacio(
-                "No hay clientes con saldo pendiente" if self._fiado else "Sin saldo pendiente"
-            )
-            return
-        for c in items:
-            self.tablaClientes.agregar_fila(
-                titulo=c["titulo"],
-                subtitulo=c["subtitulo"],
-                derecha=c["derecha"],
-                color_derecha=color("error"),
             )
 
     def _cargar_tabla_alertas(self, filas: list[dict[str, Any]] | None = None) -> None:

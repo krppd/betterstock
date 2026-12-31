@@ -8,7 +8,7 @@ from repositories.caja_movimiento_repositorio import CajaMovimientoRepositorio
 from services.excepciones import ErrorValidacion
 
 if TYPE_CHECKING:
-    from models.turno import Turno
+    from models.turno import IntervaloTurno, Turno
 
 
 class ErrorCaja(ErrorValidacion):
@@ -45,25 +45,11 @@ class ServicioCaja:
             turno = self._turnos.abierto()
         if turno is None:
             return []
+        return self.listar_intervalo(turno.intervalo(datetime.now()))
 
-        inicio = (turno.fecha_apertura, turno.hora_apertura)
-        if turno.cerrado and turno.fecha_cierre is not None:
-            fin = (turno.fecha_cierre, turno.hora_cierre)
-            incluir_fin = False
-        else:
-            ahora = datetime.now()
-            fin = (ahora.date(), ahora.strftime("%H:%M:%S"))
-            incluir_fin = True
-            if fin < inicio or ahora.date() <= turno.fecha_apertura:
-                fin = (turno.fecha_apertura, "23:59:59")
-
-        def dentro(fecha: date, hora: str) -> bool:
-            if not hora:
-                return False
-            punto = (fecha, hora)
-            return punto >= inicio and (punto <= fin if incluir_fin else punto < fin)
-
-        return [m for m in self._repositorio.listar() if dentro(m.fecha, m.hora)]
+    def listar_intervalo(self, intervalo: IntervaloTurno) -> list[CajaMovimiento]:
+        filas = self._repositorio.listar_rango(intervalo.inicio[0], intervalo.fin[0])
+        return [m for m in filas if intervalo.contiene(m.fecha, m.hora)]
 
     def registrar(
         self,

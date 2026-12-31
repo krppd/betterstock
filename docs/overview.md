@@ -6,11 +6,15 @@ record is stored on the user's computer.
 
 ## Components
 
+- `core/` — independent public `bst_core` crate (Rust, PyO3, Maturin) with the
+  shared numeric, accounting, statistics, stock batch and sales calculations.
+  `utils/nucleo.py` uses it when available and falls back to the Python
+  implementations in source runs; packaged binaries require the extension.
 - `models/` — plain Python entities and validation (`Producto`, `Venta`, `Usuario`,
   CUIT/CUIL verification).
 - `repositories/` — SQLite read/write layer. There is one repository per entity;
   no ORM is used.
-- `services/` — business rules: inventory, sales, store credit, backups, CSV
+- `services/` — business rules: inventory, sales, customers, backups, CSV
   import, report export, printing, and password hashing.
 - `views/` — PyQt6 windows. Long operations are kept off the UI thread.
 - `ui/` — Qt Designer files (`designer/`), generated classes (`generated/`), hand-written controls (`manual/`), own widgets (`widgets/`) and the statistics cards in QML (`qml/`). The colors and the typography come from `ui/tokens.json` and are exposed through `ui/tema.py`.
@@ -32,9 +36,11 @@ network connection to validate a tax identifier.
 ## Scope
 
 This repository is the **base edition** and works without a license or a server.
-It does not include electronic invoicing (ARCA) or optional premium features,
-and it has no plugin loader: the plan is always the free one. The base edition
-has a single administrator account.
+It does not include electronic invoicing (ARCA), fiados/current accounts, or
+optional premium features; those belong to BetterStock Mensual. Historical
+fiado records remain stored and readable, while new debt operations are blocked
+before any write. The repository has no plugin loader: the plan is always the
+free one. The base edition has a single administrator account.
 
 ## Limits
 
@@ -47,8 +53,15 @@ Windows PowerShell:
 
 ```powershell
 python -m pip install -r requirements-dev.txt
+maturin build --release --locked --manifest-path core\Cargo.toml --interpreter python
+$wheel = Get-ChildItem core\target\wheels\bst_core-*.whl | Select-Object -First 1
+pip install --force-reinstall --no-deps $wheel.FullName
 python -m pytest tests/ -q -p no:randomly
 ```
+
+Without building `bst_core`, the source tree still runs and tests the Python
+fallback implementations. Packaged builds (PyInstaller) fail fast if the
+extension is missing.
 
 Qt Designer files are layout references for the five existing Fluent screens.
 Their corresponding classes in `ui/generated/` are maintained by hand.

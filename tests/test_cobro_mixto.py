@@ -8,20 +8,16 @@ from PyQt6.QtWidgets import QApplication, QDialog
 from models.medio_pago import (
     METODO_DEBITO,
     METODO_EFECTIVO,
-    METODO_FIADO,
     METODO_MIXTO,
 )
 from models.producto import Producto
 from models.venta import Venta
 from models.venta_registrada import PagoVenta, RenglonVenta, VentaRegistrada
 from repositories.categoria_repositorio import CategoriaRepositorio
-from repositories.cliente_repositorio import ClienteRepositorio
-from repositories.cuenta_repositorio import CuentaRepositorio
 from repositories.movimiento_repositorio import MovimientoRepositorio
 from repositories.producto_repositorio import ProductoRepositorio
 from repositories.venta_repositorio import VentaRepositorio
 from services.estadisticas_ventas import EstadisticasVentas
-from services.gestor_fiado import GestorFiado
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
 from services.medios_edicion import MEDIOS_DE_LA_EDICION
@@ -45,7 +41,7 @@ def aplicacion() -> QApplication:
     return QApplication([])
 
 
-def _armar(tmp_path, limite=1_000_000.0):
+def _armar(tmp_path):
     stock = GestorStock(
         ProductoRepositorio(tmp_path / "productos.csv"),
         MovimientoRepositorio(tmp_path / "movimientos.csv"),
@@ -54,17 +50,12 @@ def _armar(tmp_path, limite=1_000_000.0):
     stock.guardar_producto(Producto(
         codigo="1001", nombre="Martillo", precio_costo=600,
         precio_venta=1000, stock_actual=10, stock_minimo=2))
-    fiado = GestorFiado(
-        ClienteRepositorio(tmp_path / "clientes.csv"),
-        CuentaRepositorio(tmp_path / "cuenta.csv"))
-    fiado.inicializar()
-    cliente = fiado.guardar_cliente("Juan", limite=limite)
     estadisticas = EstadisticasVentas(VentaRepositorio(tmp_path / "ventas.csv"))
     estadisticas.inicializar()
-    ventas = GestorVentas(stock, estadisticas, fiado)
+    ventas = GestorVentas(stock, estadisticas)
     for _ in range(3):
         ventas.agregar_producto("1001")
-    return VentanaCobro(ventas.venta, fiado), cliente
+    return VentanaCobro(ventas.venta)
 
 
 def _elegir(cobro: VentanaCobro, metodo: str) -> None:
@@ -92,7 +83,7 @@ def _agregar(cobro: VentanaCobro, metodo: str, monto: float | None = None,
 
 @requiere_mixto
 def test_sin_pagos_y_sin_mixto_el_cobro_queda_como_hoy(tmp_path, aplicacion):
-    cobro, _ = _armar(tmp_path)
+    cobro = _armar(tmp_path)
     assert cobro.metodo == METODO_EFECTIVO
     assert cobro.ui.cmbMetodo.currentData() != METODO_MIXTO
     assert cobro.ui.cmbMedioParcial.findData(METODO_MIXTO) == -1
@@ -114,21 +105,18 @@ def test_sin_pagos_y_sin_mixto_el_cobro_queda_como_hoy(tmp_path, aplicacion):
 
 @requiere_mixto
 def test_en_modo_mixto_se_muestra_el_panel_de_pagos(tmp_path, aplicacion):
-    cobro, _ = _armar(tmp_path)
+    cobro = _armar(tmp_path)
     _en_modo_mixto(cobro)
     assert cobro.ui.lblMedioParcial.isVisibleTo(cobro)
     assert cobro.ui.cmbMedioParcial.isVisibleTo(cobro)
     assert cobro.ui.btnAgregar.isVisibleTo(cobro)
     assert cobro.ui.btnQuitar.isVisibleTo(cobro)
     assert cobro._medio_activo() == METODO_EFECTIVO
-    _elegir_parcial(cobro, METODO_FIADO)
-    assert cobro.ui.cmbCliente.isVisibleTo(cobro)
-    assert cobro.ui.lblSaldo.isVisibleTo(cobro)
 
 
 @requiere_mixto
 def test_en_modo_mixto_sin_parciales_cobrar_exige_registrar(tmp_path, aplicacion):
-    cobro, _ = _armar(tmp_path)
+    cobro = _armar(tmp_path)
     _en_modo_mixto(cobro)
     avisos: list[tuple[str, str]] = []
     cobro.mostrar_advertencia = lambda titulo, mensaje: avisos.append((titulo, mensaje))
@@ -140,7 +128,7 @@ def test_en_modo_mixto_sin_parciales_cobrar_exige_registrar(tmp_path, aplicacion
 
 @requiere_mixto
 def test_al_salir_de_mixto_con_pagos_revierte_la_seleccion(tmp_path, aplicacion):
-    cobro, _ = _armar(tmp_path)
+    cobro = _armar(tmp_path)
     _en_modo_mixto(cobro)
     _agregar(cobro, METODO_EFECTIVO, monto=1000)
     avisos: list[tuple[str, str]] = []
@@ -153,7 +141,7 @@ def test_al_salir_de_mixto_con_pagos_revierte_la_seleccion(tmp_path, aplicacion)
 
 @requiere_mixto
 def test_agregar_pagos_acumula_y_deja_pendiente_en_cero(tmp_path, aplicacion):
-    cobro, _ = _armar(tmp_path)
+    cobro = _armar(tmp_path)
     _en_modo_mixto(cobro)
     _agregar(cobro, METODO_EFECTIVO, monto=1000)
     assert cobro.pagos[0].importe == 1000
@@ -170,7 +158,7 @@ def test_agregar_pagos_acumula_y_deja_pendiente_en_cero(tmp_path, aplicacion):
 
 @requiere_mixto
 def test_quitar_pago_saca_el_ultimo(tmp_path, aplicacion):
-    cobro, _ = _armar(tmp_path)
+    cobro = _armar(tmp_path)
     _en_modo_mixto(cobro)
     _agregar(cobro, METODO_EFECTIVO, monto=1000)
     _agregar(cobro, METODO_DEBITO, datos="1234")
@@ -182,7 +170,7 @@ def test_quitar_pago_saca_el_ultimo(tmp_path, aplicacion):
 
 @requiere_mixto
 def test_el_pago_en_cero_no_se_agrega(tmp_path, aplicacion):
-    cobro, _ = _armar(tmp_path)
+    cobro = _armar(tmp_path)
     _en_modo_mixto(cobro)
     avisos: list[tuple[str, str]] = []
     cobro.mostrar_advertencia = lambda titulo, mensaje: avisos.append((titulo, mensaje))
@@ -193,7 +181,7 @@ def test_el_pago_en_cero_no_se_agrega(tmp_path, aplicacion):
 
 @requiere_mixto
 def test_el_vuelto_de_efectivo_sobrante_en_el_cierre(tmp_path, aplicacion):
-    cobro, _ = _armar(tmp_path)
+    cobro = _armar(tmp_path)
     _en_modo_mixto(cobro)
     _agregar(cobro, METODO_EFECTIVO, monto=1000)
     cobro.ui.spnMonto.setValue(2100)
@@ -206,7 +194,7 @@ def test_el_vuelto_de_efectivo_sobrante_en_el_cierre(tmp_path, aplicacion):
 
 @requiere_mixto
 def test_el_cierre_en_efectivo_con_faltante_avisa_y_no_acepta(tmp_path, aplicacion):
-    cobro, _ = _armar(tmp_path)
+    cobro = _armar(tmp_path)
     _en_modo_mixto(cobro)
     _agregar(cobro, METODO_EFECTIVO, monto=1000)
     cobro.ui.spnMonto.setValue(1500)
@@ -216,46 +204,6 @@ def test_el_cierre_en_efectivo_con_faltante_avisa_y_no_acepta(tmp_path, aplicaci
     assert len(avisos) == 1
     assert "Faltan" in avisos[0][1]
     assert cobro.result() != QDialog.DialogCode.Accepted
-    assert len(cobro.pagos) == 1
-
-
-@requiere_mixto
-def test_el_fiado_del_cierre_usa_el_cliente_elegido(tmp_path, aplicacion):
-    cobro, cliente = _armar(tmp_path)
-    _en_modo_mixto(cobro)
-    _agregar(cobro, METODO_EFECTIVO, monto=1000)
-    _elegir_parcial(cobro, METODO_FIADO)
-    cobro.ui.cmbCliente.setCurrentIndex(cobro.ui.cmbCliente.findData(cliente.identificador))
-    cobro.aceptar()
-    assert cobro.result() == QDialog.DialogCode.Accepted
-    assert cobro.cliente_fiado == cliente.identificador
-
-
-@requiere_mixto
-def test_el_fiado_del_cierre_respeta_el_tope(tmp_path, aplicacion):
-    cobro, cliente = _armar(tmp_path, limite=999)
-    _en_modo_mixto(cobro)
-    _agregar(cobro, METODO_EFECTIVO, monto=2000)
-    _elegir_parcial(cobro, METODO_FIADO)
-    cobro.ui.cmbCliente.setCurrentIndex(cobro.ui.cmbCliente.findData(cliente.identificador))
-    avisos: list[tuple[str, str]] = []
-    cobro.mostrar_advertencia = lambda titulo, mensaje: avisos.append((titulo, mensaje))
-    cobro.aceptar()
-    assert len(avisos) == 1
-    assert "límite" in avisos[0][1]
-    assert cobro.result() != QDialog.DialogCode.Accepted
-    assert len(cobro.pagos) == 1
-
-
-@requiere_mixto
-def test_no_puede_haber_dos_pagos_fiados(tmp_path, aplicacion):
-    cobro, _ = _armar(tmp_path)
-    _en_modo_mixto(cobro)
-    cobro._pagos.append(PagoVenta(METODO_FIADO, 1000))
-    avisos: list[tuple[str, str]] = []
-    cobro.mostrar_advertencia = lambda titulo, mensaje: avisos.append((titulo, mensaje))
-    _agregar(cobro, METODO_FIADO)
-    assert avisos and "un pago fiado" in avisos[0][1]
     assert len(cobro.pagos) == 1
 
 

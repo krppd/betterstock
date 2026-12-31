@@ -4,6 +4,8 @@ import math
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
+from utils import nucleo
+
 SIMBOLO = "$"
 SEPARADOR_MILES = "."
 SEPARADOR_DECIMAL = ","
@@ -77,6 +79,8 @@ def _agrupar_miles(enteros: str) -> str:
 def redondear_cantidad(valor: int | float | Decimal | str | None) -> float:
     if valor is None:
         return 0.0
+    if type(valor) is float and nucleo.nativo:
+        return nucleo.nativo.cantidad_redondear(valor)
     if isinstance(valor, Decimal):
         numero = valor
     else:

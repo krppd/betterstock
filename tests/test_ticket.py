@@ -212,6 +212,26 @@ def test_despues_del_cobro_se_abre_el_dialogo_del_ticket(tmp_path, monkeypatch):
         _cerrar(dialogo)
 
 
+def test_fallo_al_cobrar_no_imprime_ni_vacia_el_carrito(tmp_path, monkeypatch):
+    from contextlib import closing
+    import sqlite3
+
+    ventana = _ventana_de_ventas(tmp_path)
+    ventana.ui.txtCodigoBarras.setText("1001")
+    ventana.agregar_producto()
+    with closing(sqlite3.connect(tmp_path / "ventas.db")) as db:
+        db.execute("CREATE TRIGGER fallo BEFORE INSERT ON ventas BEGIN SELECT RAISE(IGNORE); END")
+    avisos = []
+    monkeypatch.setattr(ventana, "mostrar_advertencia", lambda _, mensaje: avisos.append(mensaje))
+    monkeypatch.setattr(ventana, "_resolver_impresion", lambda: pytest.fail("Se intentó imprimir"))
+    monkeypatch.setattr(modulo_ventana_ventas.VentanaCobro, "exec", lambda _: QDialog.DialogCode.Accepted)
+    ventana.cobrar_venta()
+    assert len(avisos) == 1
+    assert ventana._gestor_ventas.venta.total == 1000.0
+    assert ventana._ultimo_comprobante is None
+    _cerrar(ventana)
+
+
 def test_el_cobro_registra_la_venta_y_abre_el_dialogo(tmp_path, monkeypatch):
     ventana = _ventana_de_ventas(tmp_path)
     ventana.ui.txtCodigoBarras.setText("1001")

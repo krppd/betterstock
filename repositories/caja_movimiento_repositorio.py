@@ -37,28 +37,19 @@ class CajaMovimientoRepositorio:
         conexion.close()
 
     def listar(self) -> list[CajaMovimiento]:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            filas = conexion.execute(
-                f"SELECT {_COLUMNAS} FROM caja_movimientos ORDER BY id"
-            ).fetchall()
-        finally:
-            conexion.close()
-        movimientos: list[CajaMovimiento] = []
-        for fila in filas:
-            try:
-                movimientos.append(CajaMovimiento.from_dict(_fila(fila)))
-            except ValueError:
-                continue
-        return movimientos
+        return self._listar("", ())
 
     def listar_del_dia(self, dia: date) -> list[CajaMovimiento]:
+        return self.listar_rango(dia, dia)
+
+    def listar_rango(self, desde: date, hasta: date) -> list[CajaMovimiento]:
+        return self._listar("WHERE fecha BETWEEN ? AND ?", (desde.isoformat(), hasta.isoformat()))
+
+    def _listar(self, filtro: str, parametros: tuple) -> list[CajaMovimiento]:
         conexion = conectar(ruta_db(self._ruta_archivo))
         try:
             filas = conexion.execute(
-                f"SELECT {_COLUMNAS} FROM caja_movimientos "
-                "WHERE fecha = ? ORDER BY id",
-                (a_iso(dia.strftime("%d/%m/%Y")),),
+                f"SELECT {_COLUMNAS} FROM caja_movimientos {filtro} ORDER BY id", parametros,
             ).fetchall()
         finally:
             conexion.close()

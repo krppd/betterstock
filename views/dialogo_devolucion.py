@@ -51,7 +51,7 @@ class DialogoDevolucion(QDialog, VentanaBase):
         self.spinboxes: dict[str, DoubleSpinBox] = {}
         self.subtotal_items: dict[str, QTableWidgetItem] = {}
         self._devueltos_previos = cantidades_devueltas(
-            venta.identificador, base=self._base
+            venta.referencia, base=self._base
         )
 
         self.setWindowTitle("Devolución parcial")

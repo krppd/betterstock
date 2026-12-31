@@ -1,14 +1,20 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
+from pathlib import Path
+import sqlite3
+from sqlite3 import Connection, Error as ErrorSQLite
+from typing import Iterable
 
-from models.movimiento import MOTIVO_DEVOLUCION_PREFIJO, Movimiento, MovimientoAjuste
+from models.movimiento import MOTIVO_DEVOLUCION_PREFIJO, Movimiento, MovimientoAjuste, MovimientoSalida
 from models.categoria import Categoria
 from models.producto import Producto
 from repositories.categoria_repositorio import CategoriaRepositorio
 from repositories.movimiento_repositorio import MovimientoRepositorio
 from repositories.producto_repositorio import ProductoRepositorio
-from services.excepciones import ErrorValidacion
+from repositories.sqlite import ruta_db, transaccion_escritura
+from services.excepciones import ErrorNegocio, ErrorValidacion, LimiteStockError, ProductoNoEncontradoError
+from utils import nucleo
 from utils.formato import redondear_cantidad
 
 
@@ -34,6 +40,13 @@ class GestorStock:
     @property
     def repositorio_productos(self) -> ProductoRepositorio:
         return self._productos
+
+    @property
+    def base(self) -> Path:
+        base = ruta_db(self._productos.ruta_archivo).resolve()
+        if base != ruta_db(self._movimientos.ruta_archivo).resolve():
+            raise ErrorNegocio("Los productos y los movimientos deben estar en la misma base.")
+        return base
 
     def listar_productos(self) -> list[Producto]:
         return self._productos.listar()
@@ -83,53 +96,85 @@ class GestorStock:
         return nombre
 
     def registrar_movimiento(
-        self, tipo: str, codigo_producto: str, cantidad: float, fecha: date, motivo: str = ""
+        self, tipo: str, codigo_producto: str, cantidad: float, fecha: date, motivo: str = "",
+        *, conexion: Connection | None = None,
     ) -> Movimiento:
         cantidad = redondear_cantidad(cantidad)
         if cantidad <= 0:
             raise ErrorValidacion("La cantidad debe ser mayor a 0.")
-        try:
-            movimiento = Movimiento.crear(tipo, fecha, codigo_producto, cantidad, motivo)
-        except ValueError as error:
-            raise ErrorValidacion(str(error)) from error
+        return self._registrar(tipo, codigo_producto, cantidad, fecha, motivo, conexion)
 
-        producto = self._productos.buscar(codigo_producto)
-        if producto is not None:
+    def aplicar_movimientos_venta(
+        self, tipo: str, movimientos: Iterable[tuple[str, float]], fecha: date, motivo: str = "",
+        *, conexion: Connection, continuar_faltantes: bool = False,
+    ) -> tuple[list[int], list[str]]:
+        if not conexion.in_transaction:
+            raise ErrorNegocio("Se requiere una transacción de escritura activa.")
+        datos = list(movimientos)
+        if nucleo.nativo:
+            dia = fecha.date() if isinstance(fecha, datetime) else fecha
             try:
-                producto.stock_actual = movimiento.aplicar_a(producto.stock_actual)
+                return nucleo.nativo.stock_movimientos_aplicar(
+                    conexion, tipo, dia.isoformat(), str(motivo), datos, continuar_faltantes)
             except ValueError as error:
                 raise ErrorValidacion(str(error)) from error
-
-        self._movimientos.agregar(movimiento)
-
-        if producto is not None:
-            self._productos.guardar(producto)
-        return movimiento
+            except sqlite3.Error as error:
+                raise ErrorNegocio("No se pudo guardar el movimiento de stock.") from error
+        ids: list[int] = []
+        faltantes: list[str] = []
+        for codigo, cantidad in datos:
+            try:
+                movimiento = self.registrar_movimiento(
+                    tipo, codigo, cantidad, fecha, motivo, conexion=conexion)
+            except ProductoNoEncontradoError:
+                if not continuar_faltantes:
+                    raise
+                faltantes.append(str(codigo))
+            else:
+                if movimiento.id_movimiento is not None:
+                    ids.append(movimiento.id_movimiento)
+        return ids, faltantes
 
     def registrar_ajuste(
-        self, codigo_producto: str, cantidad: float, fecha: date, motivo: str = ""
+        self, codigo_producto: str, cantidad: float, fecha: date, motivo: str = "",
+        *, conexion: Connection | None = None,
     ) -> Movimiento:
         cantidad = redondear_cantidad(cantidad)
         if cantidad < 0:
             raise ErrorValidacion("La cantidad no puede ser negativa.")
+        return self._registrar(MovimientoAjuste.TIPO, codigo_producto, cantidad, fecha, motivo, conexion)
+
+    def _registrar(self, tipo: str, codigo: str, cantidad: float, fecha: date,
+                   motivo: str, conexion: Connection | None) -> Movimiento:
         try:
-            movimiento = Movimiento.crear(
-                MovimientoAjuste.TIPO, fecha, codigo_producto, cantidad, motivo)
+            movimiento = Movimiento.crear(tipo, fecha, codigo, cantidad, motivo)
+            if conexion is not None:
+                if not conexion.in_transaction:
+                    raise ErrorNegocio("Se requiere una transacción de escritura activa.")
+                return self._aplicar(movimiento, conexion)
+            with transaccion_escritura(self.base) as db:
+                self._aplicar(movimiento, db)
         except ValueError as error:
             raise ErrorValidacion(str(error)) from error
-
-        producto = self._productos.buscar(codigo_producto)
-        if producto is not None:
-            try:
-                producto.stock_actual = movimiento.aplicar_a(producto.stock_actual)
-            except ValueError as error:
-                raise ErrorValidacion(str(error)) from error
-
-        self._movimientos.agregar(movimiento)
-
-        if producto is not None:
-            self._productos.guardar(producto)
+        except ErrorSQLite as error:
+            raise ErrorNegocio("No se pudo guardar el movimiento de stock.") from error
+        self._productos.notificar_cambios()
         return movimiento
+
+    def _aplicar(self, movimiento: Movimiento, conexion: Connection) -> Movimiento:
+        codigo = movimiento.codigo_producto
+        if isinstance(movimiento, MovimientoAjuste):
+            saldo = movimiento.cantidad
+        else:
+            fila = self._productos.leer_stock(codigo, conexion=conexion)
+            if fila is None:
+                raise ProductoNoEncontradoError(codigo)
+            _, actual = fila
+            if isinstance(movimiento, MovimientoSalida) and movimiento.cantidad > actual:
+                raise LimiteStockError()
+            saldo = movimiento.aplicar_a(actual)
+        self._productos.actualizar_stock(codigo, Producto.validar_stock_actual(saldo), conexion=conexion)
+        return self._movimientos.agregar(movimiento, conexion=conexion)
 
     def listar_movimientos_recientes(self, motivo: str = "") -> list[Movimiento]:
         """Devuelve los movimientos del más nuevo al más viejo.

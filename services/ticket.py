@@ -51,8 +51,9 @@ def _lineas_columnas(izquierda: str, derecha: str, extra: str = "",
 def _iva_por_alicuota(venta: Venta) -> dict[float, float]:
     totales: dict[float, float] = {}
     for item in venta.items:
-        if item.iva:
-            totales[item.alicuota_iva] = totales.get(item.alicuota_iva, 0.0) + item.iva
+        iva = item.iva
+        if iva:
+            totales[item.alicuota_iva] = totales.get(item.alicuota_iva, 0.0) + iva
     return dict(sorted(totales.items()))
 
 
@@ -90,26 +91,27 @@ def _lineas_ticket(venta: Venta, comercio: Comercio | None = None,
             lineas.append((linea, "izq"))
 
     lineas.append(("-" * ancho, "izq"))
+    totales = venta.totales
     if venta.descuento_global or venta.recargo:
         lineas.extend((linea, "izq") for linea in
-                      _lineas_columnas("SUBTOTAL", f"${venta.subtotal:.2f}", ancho=ancho))
+                      _lineas_columnas("SUBTOTAL", f"${totales.subtotal:.2f}", ancho=ancho))
     if venta.descuento_global:
         lineas.extend((linea, "izq") for linea in
                       _lineas_columnas(f"DESCUENTO {venta.descuento_global:g}%",
-                                       f"-${venta.monto_descuento_global:.2f}", ancho=ancho))
+                                       f"-${totales.descuento:.2f}", ancho=ancho))
     if venta.recargo:
         lineas.extend((linea, "izq") for linea in
                       _lineas_columnas(f"RECARGO {venta.recargo:g}%",
-                                       f"+${venta.monto_recargo:.2f}", ancho=ancho))
+                                       f"+${totales.recargo:.2f}", ancho=ancho))
     for alicuota, monto in _iva_por_alicuota(venta).items():
         lineas.extend((linea, "izq") for linea in
                       _lineas_columnas(f"IVA {alicuota:g}%", f"${monto:.2f}", ancho=ancho))
     lineas.extend((linea, "total") for linea in
-                  _lineas_columnas("TOTAL", f"$ {venta.total:.2f}", ancho=ancho))
+                  _lineas_columnas("TOTAL", f"$ {totales.total:.2f}", ancho=ancho))
     if medio:
         lineas.extend((linea, "izq") for linea in
                       _lineas_columnas(f"PAGO: {medio}",
-                                       f"$ {venta.total:.2f}", ancho=ancho))
+                                       f"$ {totales.total:.2f}", ancho=ancho))
     if vuelto > 0:
         lineas.extend((linea, "izq") for linea in
                       _lineas_columnas("SU PAGO", f"$ {monto_recibido:.2f}", ancho=ancho))

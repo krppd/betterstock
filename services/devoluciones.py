@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+import sqlite3
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -7,10 +9,12 @@ from typing import Any
 
 from config import DATA_DIR
 from models.movimiento import MOTIVO_DEVOLUCION_PREFIJO, MovimientoEntrada
+from models.venta import es_codigo_comodin
 from models.venta_registrada import leer_detalle
 from repositories.codigo_repositorio import CodigoRepositorio
-from repositories.sqlite import conectar, ruta_db
-from services.excepciones import ErrorValidacion
+from repositories.sqlite import conectar, ruta_db, transaccion_escritura
+from repositories.venta_repositorio import fila_venta, validar_modificacion
+from services.excepciones import ErrorNegocio, ErrorValidacion
 
 
 @dataclass
@@ -45,26 +49,6 @@ class Devolucion:
         return self.id or 0
 
 
-def _resolver_venta_fila(conexion, venta_id: int | str):
-    texto = str(venta_id).strip()
-    if texto.isdigit():
-        fila = conexion.execute(
-            "SELECT id, total, detalle, estado FROM ventas WHERE id = ?",
-            (int(texto),),
-        ).fetchone()
-        if fila is not None:
-            return fila
-    if " " in texto:
-        fecha_iso, _, hora = texto.partition(" ")
-        fila = conexion.execute(
-            "SELECT id, total, detalle, estado FROM ventas WHERE fecha = ? AND hora = ? ORDER BY id LIMIT 1",
-            (fecha_iso, hora),
-        ).fetchone()
-        if fila is not None:
-            return fila
-    return None
-
-
 def cantidades_devueltas(
     venta_id: int | str,
     base: str | Path | None = None,
@@ -76,7 +60,7 @@ def cantidades_devueltas(
         conexion = conectar(ruta_db(base or DATA_DIR))
         propia = True
     try:
-        fila = _resolver_venta_fila(conexion, venta_id)
+        fila = fila_venta(conexion, venta_id)
         if fila is None:
             return {}
         filas = conexion.execute(
@@ -122,6 +106,8 @@ def _normalizar_item(
         precio = precios.get(codigo, 0.0)
     precio = float(precio)
     subtotal = round(cantidad * precio, 2)
+    if not all(math.isfinite(n) for n in (cantidad, precio, subtotal)):
+        raise ErrorValidacion("La cantidad o el precio de la devolución no son válidos.")
     return codigo, cantidad, precio, subtotal
 
 
@@ -148,14 +134,14 @@ def registrar_devolucion(
     if not items:
         raise ErrorValidacion("No se indicaron ítems para devolver.")
 
-    conexion = conectar(ruta_db(base or DATA_DIR))
     try:
-        with conexion:
-            venta_fila = _resolver_venta_fila(conexion, venta_id)
+        with transaccion_escritura(base or DATA_DIR) as conexion:
+            venta_fila = fila_venta(conexion, venta_id)
             if venta_fila is None:
                 raise ErrorValidacion(f"No se encontró la venta {venta_id}.")
             if str(venta_fila["estado"]).strip().lower() == "anulada":
                 raise ErrorValidacion("No se puede devolver una venta anulada.")
+            validar_modificacion(venta_fila)
 
             id_numerico_venta = int(venta_fila["id"])
             renglones = leer_detalle(venta_fila["detalle"])
@@ -222,10 +208,12 @@ def registrar_devolucion(
                     motivo_limpio,
                 ),
             )
+            if cursor_dev.rowcount != 1:
+                raise ErrorNegocio("No se registró la devolución.")
             devolucion_id = cursor_dev.lastrowid
 
             for item in items_procesados:
-                conexion.execute(
+                cursor = conexion.execute(
                     """
                     INSERT INTO devolucion_items(devolucion_id, codigo_producto, cantidad, precio_unitario, subtotal)
                     VALUES (?, ?, ?, ?, ?)
@@ -238,16 +226,18 @@ def registrar_devolucion(
                         item.subtotal,
                     ),
                 )
-                conexion.execute(
+                if cursor.rowcount != 1:
+                    raise ErrorNegocio("No se registró el detalle de la devolución.")
+                if es_codigo_comodin(item.codigo_producto):
+                    continue
+                cursor = conexion.execute(
                     "UPDATE productos SET stock_actual = stock_actual + ? WHERE codigo = ?",
                     (item.cantidad, item.codigo_producto),
                 )
-                texto_motivo_mov = (
-                    f"{MOTIVO_DEVOLUCION_PREFIJO} {venta_id}: {motivo_limpio}"
-                    if motivo_limpio
-                    else f"{MOTIVO_DEVOLUCION_PREFIJO} {venta_id}"
-                )
-                conexion.execute(
+                if cursor.rowcount != 1:
+                    raise ErrorNegocio(f"No se restituyó el stock de {item.codigo_producto}.")
+                texto_motivo_mov = f"{MOTIVO_DEVOLUCION_PREFIJO} {venta_id}: {motivo_limpio}"
+                cursor = conexion.execute(
                     """
                     INSERT INTO movimientos(fecha, codigo_producto, tipo, cantidad, motivo)
                     VALUES (?, ?, ?, ?, ?)
@@ -260,6 +250,8 @@ def registrar_devolucion(
                         texto_motivo_mov,
                     ),
                 )
+                if cursor.rowcount != 1:
+                    raise ErrorNegocio("No se registró el movimiento de la devolución.")
 
         return Devolucion(
             id=devolucion_id,
@@ -272,8 +264,10 @@ def registrar_devolucion(
             motivo=motivo_limpio,
             items=items_procesados,
         )
-    finally:
-        conexion.close()
+    except ValueError as error:
+        raise ErrorValidacion(str(error)) from error
+    except sqlite3.Error as error:
+        raise ErrorNegocio("No se pudo guardar la devolución.") from error
 
 
 def registrar_con_codigo(

@@ -20,14 +20,11 @@ from models.venta_registrada import (
     VentaRegistrada,
 )
 from repositories.categoria_repositorio import CategoriaRepositorio
-from repositories.cliente_repositorio import ClienteRepositorio
-from repositories.cuenta_repositorio import CuentaRepositorio
 from repositories.movimiento_repositorio import MovimientoRepositorio
 from repositories.producto_repositorio import ProductoRepositorio
 from repositories.venta_repositorio import VentaRepositorio
 from services.estadisticas_ventas import EstadisticasVentas
 from services.excepciones import ErrorValidacion
-from services.gestor_fiado import GestorFiado
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
 
@@ -46,16 +43,7 @@ def _venta_registrada(pagos: tuple[PagoVenta, ...]) -> VentaRegistrada:
     )
 
 
-def _armar_fiado(tmp_path) -> GestorFiado:
-    fiado = GestorFiado(
-        ClienteRepositorio(tmp_path / "clientes.csv"),
-        CuentaRepositorio(tmp_path / "cuenta.csv"),
-    )
-    fiado.inicializar()
-    return fiado
-
-
-def _armar_ventas(tmp_path, fiado=None):
+def _armar_ventas(tmp_path):
     stock = GestorStock(
         ProductoRepositorio(tmp_path / "p.csv"),
         MovimientoRepositorio(tmp_path / "m.csv"),
@@ -66,7 +54,7 @@ def _armar_ventas(tmp_path, fiado=None):
         precio_venta=PRECIO, stock_actual=10, stock_minimo=2))
     estadisticas = EstadisticasVentas(VentaRepositorio(tmp_path / "v.csv"))
     estadisticas.inicializar()
-    return stock, GestorVentas(stock, estadisticas, fiado), estadisticas
+    return stock, GestorVentas(stock, estadisticas), estadisticas
 
 
 def test_el_pago_en_efectivo_calcula_el_vuelto():
@@ -108,7 +96,7 @@ def test_la_venta_mixta_arma_los_campos_legacy():
     assert venta.monto_recibido == 100
     assert venta.vuelto == 40
     assert venta.datos_pago == "1234"
-    assert venta.importe_fiado == 0
+    assert not venta.requiere_cuenta
 
 
 def test_un_solo_pago_mantiene_el_medio():
@@ -133,14 +121,14 @@ def test_el_legado_deriva_un_pago_unico():
     fiado = VentaRegistrada(
         HOY, "10:15:00", 200.0, _detalle(),
         monto_recibido=200, medio_pago=METODO_FIADO, cliente="1")
-    assert fiado.importe_fiado == 200
+    assert fiado.requiere_cuenta
     assert fiado.cliente == "1"
 
 
 def test_la_venta_sin_medio_no_deriva_pagos():
     venta = VentaRegistrada(HOY, "10:15:00", 100.0, _detalle())
     assert venta.pagos == ()
-    assert venta.importe_fiado == 0
+    assert not venta.requiere_cuenta
     assert venta.medios_texto == ""
 
 
@@ -268,72 +256,20 @@ def test_la_suma_de_los_pagos_toma_un_centavo_de_margen(tmp_path):
         ))
 
 
-def test_no_puede_haber_dos_pagos_fiados(tmp_path):
-    fiado = _armar_fiado(tmp_path)
-    cliente = fiado.guardar_cliente("Juan")
-    _, ventas, _ = _armar_ventas(tmp_path, fiado)
+@pytest.mark.parametrize("medio, pagos", [
+    (METODO_FIADO, ()),
+    (" FIADO ", (PagoVenta(METODO_EFECTIVO, TOTAL),)),
+    ("", (PagoVenta(METODO_FIADO, TOTAL),)),
+    ("", (PagoVenta(METODO_EFECTIVO, 6900), PagoVenta(METODO_FIADO, 6000))),
+])
+def test_free_rechaza_todo_cobro_que_requiera_cuenta(tmp_path, medio, pagos):
+    stock, ventas, estadisticas = _armar_ventas(tmp_path)
     ventas.agregar_producto("1001")
-    mitad = TOTAL / 2
-    with pytest.raises(ErrorValidacion):
-        ventas.cobrar(HOY, cliente=cliente.identificador, pagos=(
-            PagoVenta(METODO_FIADO, mitad),
-            PagoVenta(METODO_FIADO, TOTAL - mitad),
-        ))
-
-
-def test_el_fiado_parcial_sale_con_el_resto_en_efectivo(tmp_path):
-    fiado = _armar_fiado(tmp_path)
-    cliente = fiado.guardar_cliente("Juan", limite=100000)
-    stock, ventas, estadisticas = _armar_ventas(tmp_path, fiado)
-    ventas.agregar_producto("1001")
-    comprobante = ventas.cobrar(HOY, cliente=cliente.identificador, pagos=(
-        PagoVenta(METODO_EFECTIVO, 6900),
-        PagoVenta(METODO_FIADO, 6000),
-    ))
-    assert comprobante.medio_pago == METODO_MIXTO
-    assert comprobante.importe_fiado == 6000
-    assert comprobante.cliente == "1"
-    assert fiado.saldo("1") == 6000
-    assert stock.buscar_producto("1001").stock_actual == 9
-    guardada = estadisticas.buscar(comprobante.identificador)
-    assert guardada.importe_fiado == 6000
-
-
-def test_el_fiado_parcial_respeta_el_limite(tmp_path):
-    fiado = _armar_fiado(tmp_path)
-    cliente = fiado.guardar_cliente("Juan", limite=5000)
-    _, ventas, _ = _armar_ventas(tmp_path, fiado)
-    ventas.agregar_producto("1001")
-    with pytest.raises(ErrorValidacion):
-        ventas.cobrar(HOY, cliente=cliente.identificador, pagos=(
-            PagoVenta(METODO_EFECTIVO, 6900),
-            PagoVenta(METODO_FIADO, 6000),
-        ))
-
-
-def test_el_fiado_parcial_exige_cliente(tmp_path):
-    fiado = _armar_fiado(tmp_path)
-    _, ventas, _ = _armar_ventas(tmp_path, fiado)
-    ventas.agregar_producto("1001")
-    with pytest.raises(ErrorValidacion):
-        ventas.cobrar(HOY, pagos=(
-            PagoVenta(METODO_EFECTIVO, 6900),
-            PagoVenta(METODO_FIADO, 6000),
-        ))
-
-
-def test_la_anulacion_revierte_solo_el_fiado(tmp_path):
-    fiado = _armar_fiado(tmp_path)
-    cliente = fiado.guardar_cliente("Juan", limite=100000)
-    _, ventas, _ = _armar_ventas(tmp_path, fiado)
-    ventas.agregar_producto("1001")
-    hoy = date.today()
-    comprobante = ventas.cobrar(hoy, cliente=cliente.identificador, pagos=(
-        PagoVenta(METODO_EFECTIVO, 6900),
-        PagoVenta(METODO_FIADO, 6000),
-    ))
-    ventas.anular(comprobante.identificador, hoy)
-    assert fiado.saldo("1") == 0
+    with pytest.raises(ErrorValidacion, match="Mensual"):
+        ventas.cobrar(HOY, cliente="1", medio_pago=medio, pagos=pagos)
+    assert stock.buscar_producto("1001").stock_actual == 10
+    assert stock.listar_movimientos_recientes() == []
+    assert estadisticas.todas_las_ventas() == []
 
 
 def test_el_resumen_de_medios_suma_por_pago():

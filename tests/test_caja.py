@@ -12,7 +12,6 @@ from models.venta_registrada import PagoVenta, RenglonVenta, VentaRegistrada
 from repositories.caja_movimiento_repositorio import CajaMovimientoRepositorio
 from repositories.cierre_repositorio import CierreRepositorio
 from repositories.codigo_repositorio import CodigoRepositorio
-from repositories.cuenta_repositorio import CuentaRepositorio
 from repositories.sqlite import conectar, ruta_db
 from repositories.turno_repositorio import TurnoRepositorio
 from repositories.venta_repositorio import VentaRepositorio
@@ -86,13 +85,6 @@ def turnos_repo(base) -> TurnoRepositorio:
 
 
 @pytest.fixture
-def cuenta_repo(base) -> CuentaRepositorio:
-    repo = CuentaRepositorio(base)
-    repo.inicializar()
-    return repo
-
-
-@pytest.fixture
 def caja_repo(base) -> CajaMovimientoRepositorio:
     repo = CajaMovimientoRepositorio(base)
     repo.inicializar()
@@ -105,8 +97,8 @@ def servicio_cierre(estadisticas, cierres) -> ServicioCierre:
 
 
 @pytest.fixture
-def servicio_turnos(turnos_repo, ventas, cuenta_repo) -> ServicioTurnos:
-    return ServicioTurnos(turnos_repo, ventas, cuenta_repo)
+def servicio_turnos(turnos_repo, ventas) -> ServicioTurnos:
+    return ServicioTurnos(turnos_repo, ventas)
 
 
 @pytest.fixture

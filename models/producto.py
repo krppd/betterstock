@@ -5,6 +5,7 @@ import warnings
 from datetime import date
 from typing import Self
 
+from models.calculos_venta import iva_incluido
 from models.entidad import Entidad
 from utils.formato import (
     cantidad_a_texto,
@@ -141,7 +142,11 @@ class Producto(Entidad):
 
     @stock_actual.setter
     def stock_actual(self, valor: float) -> None:
-        self._stock_actual = self._validar_cantidad(float(valor), "El stock actual")
+        self._stock_actual = self.validar_stock_actual(valor)
+
+    @classmethod
+    def validar_stock_actual(cls, valor: float) -> float:
+        return cls._validar_cantidad(float(valor), "El stock actual")
 
     @property
     def stock_minimo(self) -> float:
@@ -169,7 +174,7 @@ class Producto(Entidad):
         self._validar_precio(self._precio_costo, "El precio de costo")
         self._validar_precio(self._precio_venta, "El precio de venta")
         self._validar_precio(self._precio_oferta, "El precio de oferta")
-        self._validar_cantidad(self._stock_actual, "El stock actual")
+        self.validar_stock_actual(self._stock_actual)
         self._validar_cantidad(self._stock_minimo, "El stock mínimo")
 
     def tiene_stock(self) -> bool:
@@ -179,9 +184,7 @@ class Producto(Entidad):
         return self._precio_costo * self._stock_actual
 
     def iva_unitario(self) -> float:
-        if not self._alicuota_iva:
-            return 0.0
-        return self._precio_venta - self._precio_venta / (1 + self._alicuota_iva / 100)
+        return iva_incluido(self._precio_venta, self._alicuota_iva)
 
     def to_dict(self) -> dict[str, str]:
         return {
@@ -208,6 +211,10 @@ class Producto(Entidad):
         producto._cargar_fila(datos)
         return producto
 
+    @classmethod
+    def cantidad_desde_fila(cls, valor: object) -> float:
+        return max(0.0, redondear_cantidad(cls._a_decimal(str(valor))))
+
     def _cargar_fila(self, datos: dict[str, str]) -> None:
         texto_alicuota = datos.get("alicuota_iva")
         texto_oferta = datos.get("precio_oferta")
@@ -218,8 +225,8 @@ class Producto(Entidad):
         self._codigo_barras = str(datos.get("codigo_barras") or "").strip()
         self._precio_costo = max(0.0, self._a_decimal(datos.get("precio_costo")))
         self._precio_venta = max(0.0, self._a_decimal(datos.get("precio_venta")))
-        self._stock_actual = max(0.0, redondear_cantidad(self._a_decimal(datos.get("stock_actual"))))
-        self._stock_minimo = max(0.0, redondear_cantidad(self._a_decimal(datos.get("stock_minimo"))))
+        self._stock_actual = self.cantidad_desde_fila(datos.get("stock_actual"))
+        self._stock_minimo = self.cantidad_desde_fila(datos.get("stock_minimo"))
         self._alicuota_iva = (
             self.ALICUOTA_POR_DEFECTO
             if texto_alicuota in (None, "")

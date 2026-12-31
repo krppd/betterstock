@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 import re
 
 from PyQt6.QtCore import Qt
@@ -14,7 +13,6 @@ from qfluentwidgets import (
     BodyLabel,
     CheckBox,
     ComboBox,
-    DoubleSpinBox,
     LineEdit,
     PrimaryPushButton,
     PushButton,
@@ -23,11 +21,8 @@ from qfluentwidgets import (
 from models.cliente import Cliente
 from models.validacion_identificador import es_cuit_valido
 from services.excepciones import ErrorValidacion
-from services.gestor_fiado import GestorFiado
-from utils.formato import formatear_dinero
+from services.gestor_clientes import GestorClientes
 from views.ventana_base import VentanaBase
-
-MAXIMO_LIMITE = 999_999_999.0
 
 DOCUMENTOS = (
     ("Consumidor Final", 99),
@@ -55,9 +50,7 @@ class _UiCliente:
             "txtDocNro",
             "cmbCondIva",
             "txtEmail",
-            "spnLimite",
             "chkActivo",
-            "lblAyuda",
             "lblFactura",
             "btnGuardar",
             "btnCancelar",
@@ -66,11 +59,10 @@ class _UiCliente:
 
 
 class FormularioCliente(QDialog, VentanaBase):
-    """Alta y edición de clientes con su límite de crédito y datos fiscales."""
 
-    def __init__(self, fiado: GestorFiado, cliente: Cliente | None = None, parent=None) -> None:
+    def __init__(self, clientes: GestorClientes, cliente: Cliente | None = None, parent=None) -> None:
         super().__init__(parent)
-        self._fiado = fiado
+        self._clientes = clientes
         self._codigo = cliente.identificador if cliente is not None else ""
         self.setWindowTitle("Editar cliente" if cliente is not None else "Nuevo cliente")
         self.setObjectName("dlgCliente")
@@ -94,21 +86,9 @@ class FormularioCliente(QDialog, VentanaBase):
         self.txtEmail = LineEdit(self)
         self.txtEmail.setObjectName("txtEmail")
         self.txtEmail.setPlaceholderText("Opcional, para enviar el comprobante")
-        self.spnLimite = DoubleSpinBox(self)
-        self.spnLimite.setObjectName("spnLimite")
-        self.spnLimite.setDecimals(2)
-        self.spnLimite.setMinimum(0.0)
-        self.spnLimite.setMaximum(MAXIMO_LIMITE)
-        self.spnLimite.setPrefix("$ ")
         self.chkActivo = CheckBox("Activo", self)
         self.chkActivo.setObjectName("chkActivo")
         self.chkActivo.setChecked(True)
-        self.lblAyuda = BodyLabel(
-            f"Tope 0 = sin límite. Máximo: {formatear_dinero(Cliente.LIMITE_MAXIMO)}.",
-            self,
-        )
-        self.lblAyuda.setObjectName("lblAyuda")
-        self.lblAyuda.setWordWrap(True)
         self.lblFactura = BodyLabel(
             "La categoría de monotributo no cambia la letra: todo monotributista "
             "emite Factura C. Un Responsable Inscripto emite A o B según el cliente.",
@@ -136,7 +116,6 @@ class FormularioCliente(QDialog, VentanaBase):
         formulario.addRow(BodyLabel("Documento:", self), fila_documento)
         formulario.addRow(BodyLabel("Condición IVA:", self), self.cmbCondIva)
         formulario.addRow(BodyLabel("Email:", self), self.txtEmail)
-        formulario.addRow(BodyLabel("Tope:", self), self.spnLimite)
         formulario.addRow("", self.chkActivo)
         self.chkActivo.setVisible(cliente is not None)
 
@@ -150,7 +129,6 @@ class FormularioCliente(QDialog, VentanaBase):
         contenedor.setContentsMargins(20, 18, 20, 18)
         contenedor.setSpacing(12)
         contenedor.addLayout(formulario)
-        contenedor.addWidget(self.lblAyuda)
         contenedor.addWidget(self.lblFactura)
         contenedor.addLayout(botones)
 
@@ -165,10 +143,6 @@ class FormularioCliente(QDialog, VentanaBase):
             if indice_iva >= 0:
                 self.cmbCondIva.setCurrentIndex(indice_iva)
             self.txtEmail.setText(cliente.email)
-            if math.isfinite(cliente.limite):
-                self.spnLimite.setMaximum(
-                    max(self.spnLimite.maximum(), math.ceil(cliente.limite)))
-            self.spnLimite.setValue(cliente.limite)
             self.chkActivo.setChecked(cliente.activo)
 
         self.cmbDocTipo.currentIndexChanged.connect(self._actualizar_documento)
@@ -178,6 +152,7 @@ class FormularioCliente(QDialog, VentanaBase):
         self.txtNombre.setFocus()
 
         self.ui = _UiCliente(self)
+
     def _actualizar_documento(self) -> None:
         tipo = int(self.cmbDocTipo.currentData())
         self.txtDocNro.setEnabled(tipo != 99)
@@ -211,9 +186,9 @@ class FormularioCliente(QDialog, VentanaBase):
                     "Un Responsable Inscripto necesita CUIT del cliente.")
             if cond_iva == 1 and not es_cuit_valido(doc_nro):
                 raise ErrorValidacion("El CUIT del cliente no es válido.")
-            self._fiado.guardar_cliente(
+            self._clientes.guardar_cliente(
                 self.txtNombre.text(), telefono=self.txtTelefono.text(),
-                limite=self.spnLimite.value(), activo=self.chkActivo.isChecked(),
+                activo=self.chkActivo.isChecked(),
                 codigo=self._codigo, doc_tipo=doc_tipo, doc_nro=doc_nro,
                 cond_iva=cond_iva, email=self.txtEmail.text())
         except (ErrorValidacion, ValueError) as error:

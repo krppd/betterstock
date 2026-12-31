@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
@@ -87,6 +88,20 @@ class ProductoRepositorio:
         finally:
             conexion.close()
         return Producto.from_dict(_fila(fila)) if fila is not None else None
+
+    def leer_stock(self, codigo: str, *, conexion: sqlite3.Connection) -> tuple[str, float] | None:
+        fila = conexion.execute(
+            "SELECT nombre, stock_actual FROM productos WHERE codigo = ?", (codigo,)
+        ).fetchone()
+        if fila is None:
+            return None
+        return str(fila[0]), Producto.cantidad_desde_fila(fila[1])
+
+    def actualizar_stock(self, codigo: str, saldo: float, *, conexion: sqlite3.Connection) -> None:
+        cursor = conexion.execute(
+            "UPDATE productos SET stock_actual = ? WHERE codigo = ?", (saldo, codigo))
+        if cursor.rowcount != 1:
+            raise sqlite3.IntegrityError("No se actualizó el stock del producto.")
 
     def buscar_por_texto(self, texto: str) -> list[Producto]:
         pares = [(crudo, _normalizar(crudo)) for crudo in texto.split()]
