@@ -13,6 +13,7 @@ mod devoluciones;
 mod dinero;
 mod errores;
 mod estadisticas;
+mod estadisticas_db;
 mod fecha;
 mod identificador;
 mod modelo;
@@ -132,6 +133,11 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(ventas::venta_es_fiado, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_es_efectivo, m)?)?;
     m.add_function(wrap_pyfunction!(estadisticas::estadisticas_calcular, m)?)?;
+    m.add_function(wrap_pyfunction!(estadisticas_db::estadisticas_informe, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        estadisticas_db::estadisticas_primera_fecha,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(devoluciones::devolucion_registrar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimientos_aplicar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimiento_registrar, m)?)?;
