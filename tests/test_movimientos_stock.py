@@ -300,6 +300,46 @@ def test_movimientos_y_ajustes_unitarios_conservan_saldos_y_errores(motor, tmp_p
     assert len(_movimientos(base)) == 3
 
 
+@pytest.mark.parametrize("cantidad", [float("nan"), float("inf"), float("-inf"), 1e30, -.0001])
+def test_un_ajuste_invalido_no_pone_el_stock_en_cero(tmp_path, cantidad):
+    base, stock, _ = _armar(tmp_path)
+    stock.guardar_producto(Producto("A", "Agua", precio_venta=10, stock_actual=5))
+    avisos = []
+    stock.repositorio_productos.observar_cambios(lambda: avisos.append(True))
+    with pytest.raises(ErrorValidacion):
+        stock.registrar_ajuste("A", cantidad, DIA)
+    assert stock.buscar_producto("A").stock_actual == 5
+    assert _movimientos(base) == []
+    assert avisos == []
+
+
+def test_un_error_de_lectura_no_permite_anular_como_si_faltara_el_producto(tmp_path):
+    base, stock, ventas = _armar(tmp_path)
+    stock.guardar_producto(Producto("A", "Agua", precio_venta=10, stock_actual=5))
+    ventas.agregar_producto("A")
+    venta = ventas.cobrar(DIA, medio_pago=METODO_EFECTIVO)
+    antes = _movimientos(base)
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute("ALTER TABLE productos RENAME COLUMN stock_actual TO saldo")
+    with pytest.raises(ErrorNegocio, match="stock"):
+        ventas.anular(venta.referencia, DIA)
+    assert not VentaRepositorio(base).buscar(venta.referencia).anulada
+    assert _movimientos(base) == antes
+    with closing(sqlite3.connect(base)) as db:
+        assert db.execute("SELECT saldo FROM productos").fetchall() == [(4,)]
+
+
+def test_un_error_al_leer_el_saldo_no_se_informa_como_producto_ausente(tmp_path):
+    base, stock, _ = _armar(tmp_path)
+    stock.guardar_producto(Producto("A", "Agua", precio_venta=10, stock_actual=5))
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute("ALTER TABLE productos RENAME COLUMN stock_actual TO saldo")
+    with pytest.raises(ErrorNegocio, match="stock") as fallo:
+        stock.registrar_movimiento("Entrada", "A", 1, DIA)
+    assert not isinstance(fallo.value, ProductoNoEncontradoError)
+    assert _movimientos(base) == []
+
+
 @pytest.mark.parametrize("disparador", [
     "BEFORE UPDATE ON productos WHEN NEW.codigo='A' BEGIN SELECT RAISE(IGNORE); END",
     "BEFORE INSERT ON movimientos WHEN NEW.codigo_producto='A'"

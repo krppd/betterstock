@@ -3,8 +3,8 @@ use crate::db;
 use crate::errores::Error;
 use crate::stock::stock_fila_sqlite;
 use pyo3::prelude::*;
-use rusqlite::Transaction;
-use rusqlite::types::{Value, ValueRef};
+use rusqlite::types::Value;
+use rusqlite::{OptionalExtension, Transaction};
 use std::collections::{HashMap, HashSet};
 
 type Entradas = Vec<(String, String)>;
@@ -45,10 +45,16 @@ fn cambios(
             .query_row(
                 "SELECT nombre, stock_actual FROM productos WHERE codigo = ?",
                 [codigo],
-                |fila| Ok((fila.get::<_, Value>(0)?, fila.get::<_, Value>(1)?)),
+                |fila| {
+                    Ok((
+                        fila.get::<_, Value>(0)?,
+                        stock_fila_sqlite(fila.get_ref(1)?),
+                    ))
+                },
             )
-            .ok();
-        let Some((nombre_valor, stock_valor)) = fila else {
+            .optional()
+            .map_err(db::error_sqlite)?;
+        let Some((nombre_valor, anterior)) = fila else {
             return Err(Error::Validacion(format!(
                 "No existe un producto con código {codigo}."
             )));
@@ -58,13 +64,6 @@ fn cambios(
             Value::Integer(valor) => valor.to_string(),
             Value::Real(valor) => valor.to_string(),
             _ => String::new(),
-        };
-        let anterior = match &stock_valor {
-            Value::Text(texto) => stock_fila_sqlite(ValueRef::Text(texto.as_bytes())),
-            Value::Integer(valor) => stock_fila_sqlite(ValueRef::Integer(*valor)),
-            Value::Real(valor) => stock_fila_sqlite(ValueRef::Real(*valor)),
-            Value::Blob(bytes) => stock_fila_sqlite(ValueRef::Blob(bytes)),
-            Value::Null => stock_fila_sqlite(ValueRef::Null),
         };
         let contado = conteo(codigo, texto)?;
         if esperados.is_some_and(|s| s.get(codigo) != Some(&anterior)) {

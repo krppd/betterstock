@@ -104,6 +104,18 @@ def test_milesimas_coinciden_en_previa_y_confirmacion(inventario, texto, esperad
     assert _estado(stock)[0][0] == (esperado, 123)
 
 
+def test_error_real_de_lectura_no_se_confunde_con_codigo_inexistente(inventario):
+    stock, servicio = inventario
+    antes = _estado(stock)
+    with closing(sqlite3.connect(stock.base)) as db, db:
+        db.execute("ALTER TABLE productos RENAME COLUMN nombre TO descripcion")
+    for operacion in (servicio.preparar, servicio.aplicar):
+        with pytest.raises(ErrorNegocio) as fallo:
+            operacion({"A": 1})
+        assert isinstance(fallo.value.__cause__, sqlite3.OperationalError)
+        assert _estado(stock) == antes
+
+
 @pytest.mark.parametrize("valor, saldo", [
     (None, 0), (b"12", 0), ("١.٥", 1.5), ("2_500", 2500), ("1,5", 0),
     (-10, 0), (.0005, .001), (1e18, 1e18), (1e30, 0),

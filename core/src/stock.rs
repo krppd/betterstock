@@ -3,8 +3,8 @@ use crate::db;
 use crate::decimal;
 use crate::errores::Error;
 use pyo3::prelude::*;
-use rusqlite::Transaction;
-use rusqlite::types::{Value, ValueRef};
+use rusqlite::types::ValueRef;
+use rusqlite::{OptionalExtension, Transaction};
 
 const SALDO_MAXIMO: f64 = 999_999.999;
 const ERROR_TOPE: &str = "El stock actual no puede superar 999.999,999 unidades.";
@@ -74,23 +74,15 @@ fn saldo_movimiento(
     match tipo {
         "Ajuste" => Ok(cantidad),
         "Entrada" | "Salida" => {
-            let stock = tx
+            let actual = tx
                 .query_row(
                     "SELECT stock_actual FROM productos WHERE codigo = ?",
                     [codigo],
-                    |fila| fila.get::<_, Value>(0),
+                    |fila| Ok(stock_fila_sqlite(fila.get_ref(0)?)),
                 )
-                .ok();
-            let Some(stock) = stock else {
-                return Err(Error::ProductoNoEncontrado(codigo.to_string()));
-            };
-            let valor = match stock {
-                Value::Null | Value::Blob(_) => 0.0,
-                Value::Text(texto) => decimal::parse_f64(texto.trim(), false).unwrap_or(0.0),
-                Value::Integer(valor) => valor as f64,
-                Value::Real(valor) => valor,
-            };
-            let actual = cantidades::redondear_valor(valor.max(0.0));
+                .optional()
+                .map_err(|_| Error::Negocio("No se pudo leer el stock del producto.".to_string()))?
+                .ok_or_else(|| Error::ProductoNoEncontrado(codigo.to_string()))?;
             if tipo == "Salida" {
                 if cantidad > actual {
                     return Err(Error::LimiteStock);
@@ -155,14 +147,16 @@ pub fn movimiento_en_transaccion(
         "Ajuste" | "Entrada" | "Salida" => {}
         _ => return Err(tipo_desconocido(tipo)),
     }
-    let cantidad = cantidades::redondear_valor(cantidad);
     if tipo == "Ajuste" {
         if cantidad < 0.0 {
             return Err(Error::Validacion(
                 "La cantidad no puede ser negativa.".to_string(),
             ));
         }
-    } else if cantidad <= 0.0 {
+        validar_saldo(cantidad)?;
+    }
+    let cantidad = cantidades::redondear_valor(cantidad);
+    if tipo != "Ajuste" && cantidad <= 0.0 {
         return Err(Error::Validacion(
             "La cantidad debe ser mayor a 0.".to_string(),
         ));
@@ -180,54 +174,19 @@ pub fn aplicar_lote_en_transaccion(
     movimientos: &[(String, f64)],
     continuar_faltantes: bool,
 ) -> Result<ResultadoLote, Error> {
-    let salida = match tipo {
-        "Salida" => true,
-        "Entrada" => false,
-        _ => return Err(tipo_desconocido(tipo)),
-    };
+    if !matches!(tipo, "Salida" | "Entrada") {
+        return Err(tipo_desconocido(tipo));
+    }
     let mut ids = Vec::with_capacity(movimientos.len());
     let mut faltantes = Vec::new();
     for (codigo, cantidad) in movimientos {
-        let cantidad = cantidades::redondear_valor(*cantidad);
-        if cantidad <= 0.0 {
-            return Err(Error::Validacion(
-                "La cantidad debe ser mayor a 0.".to_string(),
-            ));
+        match movimiento_en_transaccion(tx, tipo, codigo, *cantidad, fecha_iso, motivo) {
+            Ok(id) => ids.push(id),
+            Err(Error::ProductoNoEncontrado(faltante)) if continuar_faltantes => {
+                faltantes.push(faltante);
+            }
+            Err(error) => return Err(error),
         }
-        let stock = tx
-            .query_row(
-                "SELECT stock_actual FROM productos WHERE codigo = ?",
-                [codigo],
-                |fila| fila.get::<_, Value>(0),
-            )
-            .ok();
-        let Some(stock) = stock else {
-            if continuar_faltantes {
-                faltantes.push(codigo.clone());
-                continue;
-            }
-            return Err(Error::ProductoNoEncontrado(codigo.clone()));
-        };
-        let valor = match stock {
-            Value::Null | Value::Blob(_) => 0.0,
-            Value::Text(texto) => decimal::parse_f64(texto.trim(), false).unwrap_or(0.0),
-            Value::Integer(valor) => valor as f64,
-            Value::Real(valor) => valor,
-        };
-        let actual = cantidades::redondear_valor(valor.max(0.0));
-        let saldo = if salida {
-            if cantidad > actual {
-                return Err(Error::LimiteStock);
-            }
-            let resto = cantidades::redondear_valor(actual - cantidad);
-            if resto > 0.0 { resto } else { 0.0 }
-        } else {
-            cantidades::redondear_valor(actual + cantidad)
-        };
-        let saldo = validar_saldo(saldo)?;
-        actualizar_stock(tx, codigo, saldo)?;
-        let id = insertar_movimiento(tx, fecha_iso, codigo, tipo, cantidad, motivo)?;
-        ids.push(id);
     }
     Ok((ids, faltantes))
 }
