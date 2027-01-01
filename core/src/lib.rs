@@ -5,6 +5,7 @@ use pyo3::prelude::*;
 mod arqueo;
 mod backup_db;
 mod cantidades;
+mod catalogo_db;
 mod db;
 mod decimal;
 mod devoluciones;
@@ -51,6 +52,30 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(arqueo::arqueo_calcular, m)?)?;
     m.add_function(wrap_pyfunction!(schema::db_inicializar, m)?)?;
     m.add_function(wrap_pyfunction!(schema::db_version_esquema, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::producto_listar, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::producto_buscar, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::producto_buscar_por_texto, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::productos_criticos, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        catalogo_db::productos_stock_valorizado,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::producto_guardar, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::producto_eliminar, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        catalogo_db::producto_actualizar_precios,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::validar_producto, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::categoria_listar, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::categoria_existe, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::categoria_agregar, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::producto_validar_precio, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::producto_validar_cantidad, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::producto_validar_alicuota, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::producto_cantidad_fila, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::categoria_normalizar, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::producto_desde_fila, m)?)?;
     m.add_function(wrap_pyfunction!(usuario_db::usuario_listar, m)?)?;
     m.add_function(wrap_pyfunction!(usuario_db::usuario_buscar, m)?)?;
     m.add_function(wrap_pyfunction!(usuario_db::usuario_agregar, m)?)?;

@@ -4,7 +4,8 @@ from pathlib import Path
 
 from config import DATA_DIR
 from models.categoria import Categoria
-from repositories.sqlite import conectar, ruta_db
+from repositories.sqlite import ruta_db
+from utils import nucleo
 
 
 class CategoriaRepositorio:
@@ -20,39 +21,17 @@ class CategoriaRepositorio:
         return Categoria.COLUMNAS
 
     def inicializar(self) -> None:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        conexion.close()
+        nucleo.nativo.db_inicializar(str(ruta_db(self._ruta_archivo)))
 
     def listar(self) -> list[Categoria]:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            filas = conexion.execute("SELECT nombre FROM categorias ORDER BY rowid").fetchall()
-        finally:
-            conexion.close()
-        categorias: list[Categoria] = []
-        for fila in filas:
-            nombre = "" if fila["nombre"] is None else str(fila["nombre"])
-            if nombre.strip():
-                categorias.append(Categoria.from_dict({"nombre": nombre}))
-        return categorias
+        return [Categoria.from_dict({"nombre": nombre})
+                for nombre in nucleo.nativo.categoria_listar(
+                    str(ruta_db(self._ruta_archivo)))]
 
     def existe(self, nombre: str) -> bool:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            fila = conexion.execute(
-                "SELECT 1 FROM categorias WHERE nombre = ? COLLATE NOCASE",
-                (nombre.strip(),),
-            ).fetchone()
-        finally:
-            conexion.close()
-        return fila is not None
+        return bool(nucleo.nativo.categoria_existe(
+            str(ruta_db(self._ruta_archivo)), nombre))
 
     def agregar(self, categoria: Categoria) -> None:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            conexion.execute(
-                "INSERT INTO categorias(nombre) VALUES (?)", (categoria.nombre,)
-            )
-            conexion.commit()
-        finally:
-            conexion.close()
+        nucleo.nativo.categoria_agregar(
+            str(ruta_db(self._ruta_archivo)), categoria.nombre)

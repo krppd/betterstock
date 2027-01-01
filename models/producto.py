@@ -1,22 +1,13 @@
 from __future__ import annotations
 
-import math
 import warnings
 from datetime import date
 from typing import Self
 
 from models.calculos_venta import iva_incluido
 from models.entidad import Entidad
-from utils.formato import (
-    cantidad_a_texto,
-    formatear_dinero,
-    parsear_fecha,
-    redondear_cantidad,
-)
-
-
-def _miles(valor: float) -> str:
-    return f"{valor:,.3f}".replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+from utils import nucleo
+from utils.formato import cantidad_a_texto
 
 
 class Producto(Entidad):
@@ -162,10 +153,7 @@ class Producto(Entidad):
 
     @alicuota_iva.setter
     def alicuota_iva(self, valor: float) -> None:
-        valor = float(valor)
-        if valor < 0:
-            raise ValueError("La alícuota del IVA no puede ser negativa.")
-        self._alicuota_iva = valor
+        self._alicuota_iva = nucleo.nativo.producto_validar_alicuota(float(valor))
 
     def esta_en_stock_critico(self) -> bool:
         return self._stock_actual <= self._stock_minimo
@@ -213,73 +201,35 @@ class Producto(Entidad):
 
     @classmethod
     def cantidad_desde_fila(cls, valor: object) -> float:
-        return max(0.0, redondear_cantidad(cls._a_decimal(str(valor))))
+        return float(nucleo.nativo.producto_cantidad_fila(str(valor)))
 
     def _cargar_fila(self, datos: dict[str, str]) -> None:
-        texto_alicuota = datos.get("alicuota_iva")
-        texto_oferta = datos.get("precio_oferta")
-        self._codigo = str(datos.get("codigo") or "")
-        self._nombre = str(datos.get("nombre") or "")
-        self._categoria = str(datos.get("categoria") or "")
-        self._unidad_medida = str(datos.get("unidad_medida") or "")
-        self._codigo_barras = str(datos.get("codigo_barras") or "").strip()
-        self._precio_costo = max(0.0, self._a_decimal(datos.get("precio_costo")))
-        self._precio_venta = max(0.0, self._a_decimal(datos.get("precio_venta")))
-        self._stock_actual = self.cantidad_desde_fila(datos.get("stock_actual"))
-        self._stock_minimo = self.cantidad_desde_fila(datos.get("stock_minimo"))
-        self._alicuota_iva = (
-            self.ALICUOTA_POR_DEFECTO
-            if texto_alicuota in (None, "")
-            else max(0.0, self._a_decimal(texto_alicuota))
+        normalizado = nucleo.nativo.producto_desde_fila(datos)
+        self._codigo = normalizado["codigo"]
+        self._nombre = normalizado["nombre"]
+        self._categoria = normalizado["categoria"]
+        self._unidad_medida = normalizado["unidad_medida"]
+        self._codigo_barras = normalizado["codigo_barras"]
+        self._precio_costo = normalizado["precio_costo"]
+        self._precio_venta = normalizado["precio_venta"]
+        self._stock_actual = normalizado["stock_actual"]
+        self._stock_minimo = normalizado["stock_minimo"]
+        self._alicuota_iva = normalizado["alicuota_iva"]
+        self._precio_oferta = normalizado["precio_oferta"]
+        fecha = normalizado["fecha_vencimiento"]
+        self._fecha_vencimiento = (
+            date.fromisoformat(fecha) if fecha else None
         )
-        self._precio_oferta = (
-            0.0
-            if texto_oferta in (None, "")
-            else max(0.0, self._a_decimal(texto_oferta))
-        )
-        self._fecha_vencimiento = parsear_fecha(datos.get("fecha_vencimiento"))
-        self._avisar_precios_fuera_de_rango()
-
-    def _avisar_precios_fuera_de_rango(self) -> None:
-        fuera_de_rango = (
-            ("el precio de costo", self._precio_costo, self.PRECIO_MAXIMO),
-            ("el precio de venta", self._precio_venta, self.PRECIO_MAXIMO),
-            ("el precio de oferta", self._precio_oferta, self.PRECIO_MAXIMO),
-            ("el stock actual", self._stock_actual, self.STOCK_MAXIMO),
-            ("el stock mínimo", self._stock_minimo, self.STOCK_MAXIMO),
-        )
-        for descripcion, valor, maximo in fuera_de_rango:
-            if valor > maximo:
-                warnings.warn(
-                    f"{descripcion} del producto {self._codigo} supera el máximo "
-                    f"permitido ({valor} > {maximo}).",
-                    RuntimeWarning,
-                    stacklevel=3,
-                )
+        for aviso in normalizado["avisos"]:
+            warnings.warn(aviso, RuntimeWarning, stacklevel=2)
 
     @staticmethod
     def _validar_precio(valor: float, descripcion: str) -> float:
-        if not math.isfinite(valor):
-            raise ValueError(f"{descripcion} no es un monto válido.")
-        if valor < 0:
-            raise ValueError(f"{descripcion} no puede ser negativo.")
-        if valor > Producto.PRECIO_MAXIMO:
-            raise ValueError(
-                f"{descripcion} no puede superar "
-                f"{formatear_dinero(Producto.PRECIO_MAXIMO)}.")
-        return valor
+        return float(nucleo.nativo.producto_validar_precio(float(valor), descripcion))
 
     @staticmethod
     def _validar_cantidad(valor: float, descripcion: str) -> float:
-        if not math.isfinite(valor):
-            raise ValueError(f"{descripcion} no es una cantidad válida.")
-        if valor < 0:
-            raise ValueError(f"{descripcion} no puede ser negativa.")
-        if valor > Producto.STOCK_MAXIMO:
-            raise ValueError(
-                f"{descripcion} no puede superar "
-                f"{_miles(Producto.STOCK_MAXIMO)} unidades.")
-        return redondear_cantidad(valor)
+        return float(nucleo.nativo.producto_validar_cantidad(float(valor), descripcion))
 
     def __str__(self) -> str:
         return f"{self._codigo} - {self._nombre}"

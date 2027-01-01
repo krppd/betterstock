@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Self
 
 from models.entidad import Entidad
+from utils import nucleo
 
 
 class Categoria(Entidad):
@@ -14,9 +15,7 @@ class Categoria(Entidad):
 
     def __init__(self, nombre: str) -> None:
         """Crea la categoría. El nombre es obligatorio y se guarda sin espacios a los costados."""
-        if not nombre.strip():
-            raise ValueError("El nombre de la categoría es obligatorio.")
-        self._nombre = nombre.strip()
+        self._nombre = nucleo.nativo.categoria_normalizar(str(nombre))
 
     @property
     def nombre(self) -> str:
