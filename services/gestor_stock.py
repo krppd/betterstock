@@ -151,15 +151,25 @@ class GestorStock:
             if conexion is not None:
                 if not conexion.in_transaction:
                     raise ErrorNegocio("Se requiere una transacción de escritura activa.")
-                return self._aplicar(movimiento, conexion)
+                return self._aplicar_nativo(movimiento, conexion)
             with transaccion_escritura(self.base) as db:
-                self._aplicar(movimiento, db)
+                movimiento = self._aplicar_nativo(movimiento, db)
         except ValueError as error:
             raise ErrorValidacion(str(error)) from error
         except ErrorSQLite as error:
             raise ErrorNegocio("No se pudo guardar el movimiento de stock.") from error
         self._productos.notificar_cambios()
         return movimiento
+
+    def _aplicar_nativo(self, movimiento: Movimiento, conexion: Connection) -> Movimiento:
+        if nucleo.nativo:
+            dia = movimiento.fecha.date() if isinstance(movimiento.fecha, datetime) else movimiento.fecha
+            identificador = nucleo.nativo.stock_movimiento_registrar(
+                conexion, movimiento.tipo, movimiento.codigo_producto,
+                movimiento.cantidad, dia.isoformat(), movimiento.motivo)
+            movimiento.asignar_id(identificador)
+            return movimiento
+        return self._aplicar(movimiento, conexion)
 
     def _aplicar(self, movimiento: Movimiento, conexion: Connection) -> Movimiento:
         codigo = movimiento.codigo_producto

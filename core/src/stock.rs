@@ -1,4 +1,5 @@
 use crate::cantidades::{redondear, stock_fila};
+use crate::errores::{error_negocio, error_validacion, excepcion, sqlite_integridad};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
@@ -8,31 +9,6 @@ const ERROR_TOPE: &str = "El stock actual no puede superar 999.999,999 unidades.
 
 type Movimiento = (String, f64);
 type Resultado = (Vec<i64>, Vec<String>);
-
-fn excepcion(py: Python<'_>, modulo: &str, clase: &str, args: Bound<'_, PyTuple>) -> PyErr {
-    let creada = py
-        .import(modulo)
-        .and_then(|modulo| modulo.getattr(clase))
-        .and_then(|clase| clase.call1(args));
-    match creada {
-        Ok(valor) => PyErr::from_value(valor),
-        Err(error) => error,
-    }
-}
-
-fn error_validacion(py: Python<'_>, mensaje: &str) -> PyErr {
-    match PyTuple::new(py, [mensaje]) {
-        Ok(args) => excepcion(py, "services.excepciones", "ErrorValidacion", args),
-        Err(error) => error,
-    }
-}
-
-fn error_negocio(py: Python<'_>, mensaje: &str) -> PyErr {
-    match PyTuple::new(py, [mensaje]) {
-        Ok(args) => excepcion(py, "services.excepciones", "ErrorNegocio", args),
-        Err(error) => error,
-    }
-}
 
 fn producto_no_encontrado(py: Python<'_>, codigo: &str) -> PyErr {
     match PyTuple::new(py, [codigo]) {
@@ -53,13 +29,6 @@ fn limite_stock(py: Python<'_>) -> PyErr {
         "LimiteStockError",
         PyTuple::empty(py),
     )
-}
-
-fn sqlite_integridad(py: Python<'_>, mensaje: &str) -> PyErr {
-    match PyTuple::new(py, [mensaje]) {
-        Ok(args) => excepcion(py, "sqlite3", "IntegrityError", args),
-        Err(error) => error,
-    }
 }
 
 #[pyfunction]
@@ -168,4 +137,114 @@ pub fn stock_movimientos_aplicar(
         ids.push(insercion.getattr("lastrowid")?.extract()?);
     }
     Ok((ids, faltantes))
+}
+
+fn tipo_desconocido(py: Python<'_>, tipo: &str) -> PyErr {
+    match py
+        .import("builtins")
+        .and_then(|builtins| builtins.getattr("repr"))
+        .and_then(|repr| repr.call1((tipo,)))
+        .and_then(|valor| valor.extract::<String>())
+    {
+        Ok(repr) => PyValueError::new_err(format!("Tipo de movimiento desconocido: {repr}")),
+        Err(error) => error,
+    }
+}
+
+fn validar_saldo(py: Python<'_>, saldo: f64) -> PyResult<f64> {
+    if !saldo.is_finite() {
+        return Err(error_validacion(
+            py,
+            "El stock actual no es una cantidad válida.",
+        ));
+    }
+    if saldo < 0.0 {
+        return Err(error_validacion(
+            py,
+            "El stock actual no puede ser negativa.",
+        ));
+    }
+    if saldo > SALDO_MAXIMO {
+        return Err(error_validacion(py, ERROR_TOPE));
+    }
+    Ok(saldo)
+}
+
+#[pyfunction]
+pub fn stock_movimiento_registrar(
+    conexion: &Bound<'_, PyAny>,
+    tipo: &str,
+    codigo: &str,
+    cantidad: f64,
+    fecha_iso: &str,
+    motivo: &str,
+) -> PyResult<i64> {
+    let py = conexion.py();
+    if !conexion.getattr("in_transaction")?.is_truthy()? {
+        return Err(error_negocio(
+            py,
+            "Se requiere una transacción de escritura activa.",
+        ));
+    }
+    let cantidad = redondear(py, cantidad)?;
+    if cantidad < 0.0 {
+        return Err(error_validacion(py, "La cantidad no puede ser negativa."));
+    }
+    let saldo = match tipo {
+        "Ajuste" => cantidad,
+        "Entrada" | "Salida" => {
+            let fila = conexion
+                .call_method1(
+                    "execute",
+                    (
+                        "SELECT nombre, stock_actual FROM productos WHERE codigo = ?",
+                        (codigo,),
+                    ),
+                )?
+                .call_method0("fetchone")?;
+            if fila.is_none() {
+                return Err(producto_no_encontrado(py, codigo));
+            }
+            let actual = stock_fila(&fila.get_item(1)?)?;
+            if tipo == "Salida" {
+                if cantidad > actual {
+                    return Err(limite_stock(py));
+                }
+                let resto = redondear(py, actual - cantidad)?;
+                if resto > 0.0 { resto } else { 0.0 }
+            } else {
+                redondear(py, actual + cantidad)?
+            }
+        }
+        _ => return Err(tipo_desconocido(py, tipo)),
+    };
+    let saldo = validar_saldo(py, saldo)?;
+    let actualizacion = conexion.call_method1(
+        "execute",
+        (
+            "UPDATE productos SET stock_actual = ? WHERE codigo = ?",
+            (saldo, codigo),
+        ),
+    )?;
+    if actualizacion.getattr("rowcount")?.extract::<i64>()? != 1 {
+        return Err(sqlite_integridad(
+            py,
+            "No se actualizó el stock del producto.",
+        ));
+    }
+    let insercion = conexion.call_method1(
+        "execute",
+        (
+            "INSERT INTO movimientos(fecha, codigo_producto, tipo, cantidad, motivo) \
+             VALUES (?, ?, ?, ?, ?)",
+            (fecha_iso, codigo, tipo, cantidad, motivo),
+        ),
+    )?;
+    if insercion.getattr("rowcount")?.extract::<i64>()? != 1 {
+        return Err(sqlite_integridad(
+            py,
+            "No se registró el movimiento de stock.",
+        ));
+    }
+    insercion.getattr("lastrowid")?.extract()
 }

@@ -15,6 +15,7 @@ from repositories.codigo_repositorio import CodigoRepositorio
 from repositories.sqlite import conectar, ruta_db, transaccion_escritura
 from repositories.venta_repositorio import fila_venta, validar_modificacion
 from services.excepciones import ErrorNegocio, ErrorValidacion
+from utils import nucleo
 
 
 @dataclass
@@ -134,6 +135,42 @@ def registrar_devolucion(
     if not items:
         raise ErrorValidacion("No se indicaron ítems para devolver.")
 
+    if nucleo.nativo:
+        try:
+            with transaccion_escritura(base or DATA_DIR) as conexion:
+                fecha_iso = (
+                    fecha.strftime("%Y-%m-%d")
+                    if isinstance(fecha, date)
+                    else (fecha or date.today().strftime("%Y-%m-%d"))
+                )
+                hora_str = hora or datetime.now().strftime("%H:%M:%S")
+                devolucion_id, id_numerico_venta, total_devolucion, procesados = (
+                    nucleo.nativo.devolucion_registrar(
+                        conexion,
+                        venta_id,
+                        items,
+                        fecha_iso,
+                        hora_str,
+                        usuario or "",
+                        motivo_limpio,
+                    )
+                )
+            items_procesados = [ItemDevolucion(*fila) for fila in procesados]
+            return Devolucion(
+                id=devolucion_id,
+                venta_id=id_numerico_venta,
+                fecha=fecha_iso,
+                hora=hora_str,
+                usuario=usuario or "",
+                total=total_devolucion,
+                anulada=False,
+                motivo=motivo_limpio,
+                items=items_procesados,
+            )
+        except ValueError as error:
+            raise ErrorValidacion(str(error)) from error
+        except sqlite3.Error as error:
+            raise ErrorNegocio("No se pudo guardar la devolución.") from error
     try:
         with transaccion_escritura(base or DATA_DIR) as conexion:
             venta_fila = fila_venta(conexion, venta_id)

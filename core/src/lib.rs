@@ -4,7 +4,9 @@ use pyo3::prelude::*;
 
 mod arqueo;
 mod cantidades;
+mod devoluciones;
 mod dinero;
+mod errores;
 mod estadisticas;
 mod identificador;
 mod importador;
@@ -59,6 +61,8 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(ventas::venta_validar_pagos, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_efectivo, m)?)?;
     m.add_function(wrap_pyfunction!(estadisticas::estadisticas_calcular, m)?)?;
+    m.add_function(wrap_pyfunction!(devoluciones::devolucion_registrar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimientos_aplicar, m)?)?;
+    m.add_function(wrap_pyfunction!(stock::stock_movimiento_registrar, m)?)?;
     Ok(())
 }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 from PyQt6.QtCore import QEvent
@@ -34,6 +35,7 @@ from views.dialogo_cerrar_caja import DialogoCerrarCaja
 from views.dialogo_devolucion import DialogoDevolucion
 from views.dialogo_turno import DialogoCerrarTurno
 from views.ventana_detalle_venta import VentanaDetalleVenta
+from utils import nucleo
 from views.ventana_movimientos import VentanaMovimientos
 
 PRECIO_MARTILLO = 10000.0
@@ -878,3 +880,137 @@ def test_error_lectura_devoluciones_registra_warning_y_no_explota(tmp_path, capl
         assert arqueo.devoluciones_total == 0.0
         assert "No se pudieron leer las devoluciones para el arqueo de turno" in caplog.text
 
+
+
+def test_devolucion_formatos_de_item_y_precio_heredado(motor, tmp_path):
+    base, stock, ventas, _, _, _ = _armar(tmp_path)
+    comprobante = _vender_dos_items(ventas, date.today())
+
+    dev1 = registrar_devolucion(
+        comprobante.identificador,
+        [
+            {"codigo": "1001", "cantidad": 1},
+            ("1002", 2, PRECIO_CLAVOS),
+            SimpleNamespace(codigo_producto=" 1002 ", cantidad=1),
+        ],
+        usuario="admin",
+        motivo="Formatos",
+        base=base,
+    )
+    assert dev1.total == PRECIO_MARTILLO + 3 * PRECIO_CLAVOS
+    assert [item.to_dict() for item in dev1.items] == [
+        {"codigo_producto": "1001", "cantidad": 1.0,
+         "precio_unitario": PRECIO_MARTILLO, "subtotal": PRECIO_MARTILLO},
+        {"codigo_producto": "1002", "cantidad": 2.0,
+         "precio_unitario": PRECIO_CLAVOS, "subtotal": 2 * PRECIO_CLAVOS},
+        {"codigo_producto": "1002", "cantidad": 1.0,
+         "precio_unitario": PRECIO_CLAVOS, "subtotal": PRECIO_CLAVOS},
+    ]
+    assert stock.buscar_producto("1001").stock_actual == 9
+    assert stock.buscar_producto("1002").stock_actual == 48
+
+
+def test_devolucion_lee_detalle_legado_y_rechaza_exceso_acumulado(motor, tmp_path):
+    base, stock, _, _, _, _ = _armar(tmp_path)
+    with conectar(base) as db, db:
+        db.execute(
+            "INSERT INTO ventas(fecha,hora,total,detalle,medio_pago) "
+            "VALUES(?, '10:00:00', 30000, '1001;Martillo;2;10000.00;21;0', 'efectivo')",
+            (date.today().isoformat(),),
+        )
+    antes = stock.buscar_producto("1001").stock_actual
+    with pytest.raises(ErrorValidacion, match="más cantidad"):
+        registrar_devolucion(
+            "1",
+            [{"codigo_producto": "1001", "cantidad": 1},
+             {"codigo_producto": "1001", "cantidad": 1.5}],
+            motivo="Exceso acumulado",
+            base=base,
+        )
+    assert stock.buscar_producto("1001").stock_actual == antes
+    with conectar(base) as db:
+        assert db.execute("SELECT COUNT(*) FROM devoluciones").fetchone()[0] == 0
+    dev = registrar_devolucion(
+        "1", [{"codigo_producto": "1001", "cantidad": 2}],
+        motivo="Legado", base=base, fecha="2026-03-04", hora="11:22:33",
+    )
+    assert dev.total == 20000
+    assert dev.fecha == "2026-03-04" and dev.hora == "11:22:33"
+    assert stock.buscar_producto("1001").stock_actual == antes + 2
+
+
+def test_devolucion_rechaza_items_invalidos_sin_escribir(motor, tmp_path):
+    base, stock, ventas, _, _, _ = _armar(tmp_path)
+    comprobante = _vender_dos_items(ventas, date.today())
+    antes = stock.buscar_producto("1001").stock_actual
+    for items, mensaje in [
+        ([{"cantidad": 1}], "código"),
+        ([{"codigo_producto": "1001", "cantidad": 0}], "mayor a 0"),
+        ([{"codigo_producto": "1001", "cantidad": float("nan")}], "válidos"),
+        ([{"codigo_producto": "1001", "cantidad": 1, "precio_unitario": "x"}], "float"),
+    ]:
+        with pytest.raises(ErrorValidacion, match=mensaje):
+            registrar_devolucion(
+                comprobante.identificador, items, motivo="Inválido", base=base,
+            )
+    assert stock.buscar_producto("1001").stock_actual == antes
+    with conectar(base) as db:
+        assert db.execute("SELECT COUNT(*) FROM devoluciones").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM movimientos WHERE tipo='Entrada'"
+                          ).fetchone()[0] == 0
+
+
+def test_devolucion_de_comodin_no_mueve_stock_ni_movimientos(motor, tmp_path):
+    base, stock, ventas, _, _, _ = _armar(tmp_path)
+    ventas.agregar_comodin("Ejemplo", 2, 50)
+    comprobante = ventas.cobrar(date.today(), medio_pago=METODO_EFECTIVO)
+    antes = [m for m in MovimientoRepositorio(base).listar()]
+    stock_antes = {p.codigo: p.stock_actual for p in stock.listar_productos()}
+    dev = registrar_devolucion(
+        comprobante.identificador,
+        [{"codigo_producto": "COMODIN-1", "cantidad": 1}],
+        motivo="Comodín", base=base,
+    )
+    assert dev.total == 50
+    assert MovimientoRepositorio(base).listar() == antes
+    assert {p.codigo: p.stock_actual for p in stock.listar_productos()} == stock_antes
+
+
+def test_fallo_del_motor_de_devoluciones_no_reintenta_con_python(
+    motor, tmp_path, monkeypatch
+):
+    if motor != "rust":
+        pytest.skip("el fallo se inyecta en el motor nativo")
+    base, stock, ventas, _, _, _ = _armar(tmp_path)
+    comprobante = _vender_dos_items(ventas, date.today())
+    antes = stock.buscar_producto("1001").stock_actual
+    original = nucleo.nativo
+    llamadas = []
+
+    class Nativo:
+        def __getattr__(self, nombre):
+            return getattr(original, nombre)
+
+        @staticmethod
+        def devolucion_registrar(*args):
+            llamadas.append(args)
+            raise RuntimeError("fallo inducido")
+
+    def no_llamar(*_args, **_kwargs):
+        raise AssertionError("no debe reintentar con el camino Python")
+
+    monkeypatch.setattr(nucleo, "nativo", Nativo())
+    monkeypatch.setattr("services.devoluciones.fila_venta", no_llamar)
+    with pytest.raises(RuntimeError, match="fallo inducido"):
+        registrar_devolucion(
+            comprobante.identificador,
+            [{"codigo_producto": "1001", "cantidad": 1}],
+            motivo="Fallo",
+            base=base,
+        )
+    assert len(llamadas) == 1
+    assert stock.buscar_producto("1001").stock_actual == antes
+    with conectar(base) as db:
+        assert db.execute("SELECT COUNT(*) FROM devoluciones").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM movimientos WHERE motivo LIKE 'Devolución%'"
+                          ).fetchone()[0] == 0

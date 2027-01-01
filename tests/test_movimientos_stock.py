@@ -12,7 +12,12 @@ from repositories.producto_repositorio import ProductoRepositorio
 from repositories.sqlite import conectar
 from repositories.venta_repositorio import VentaRepositorio
 from services.estadisticas_ventas import EstadisticasVentas
-from services.excepciones import ErrorNegocio, ErrorValidacion, LimiteStockError
+from services.excepciones import (
+    ErrorNegocio,
+    ErrorValidacion,
+    LimiteStockError,
+    ProductoNoEncontradoError,
+)
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
 from utils import nucleo
@@ -234,6 +239,78 @@ def test_un_fallo_del_motor_no_reintenta_con_python(motor, tmp_path, monkeypatch
     with pytest.raises(ErrorNegocio, match="No se pudo completar el cobro"):
         ventas.cobrar(DIA, medio_pago=METODO_EFECTIVO)
 
+    assert len(llamadas) == 1
+    assert stock.buscar_producto("A").stock_actual == 5
+    assert _movimientos(base) == []
+
+
+def test_movimientos_y_ajustes_unitarios_conservan_saldos_y_errores(motor, tmp_path):
+    base, stock, _ = _armar(tmp_path)
+    stock.guardar_producto(Producto("A", "Agua", precio_venta=10, stock_actual=5))
+
+    entrada = stock.registrar_movimiento("Entrada", "A", 1.25, DIA, "Compra")
+    salida = stock.registrar_movimiento("Salida", "A", 2, DIA, "Venta")
+    ajuste = stock.registrar_ajuste("A", 2, DIA, "Conteo")
+
+    assert (entrada.id_movimiento, salida.id_movimiento, ajuste.id_movimiento) == (1, 2, 3)
+    assert stock.buscar_producto("A").stock_actual == 2.0
+    assert [tuple(f[1:5]) for f in _movimientos(base)] == [
+        ("A", "Entrada", 1.25, "Compra"),
+        ("A", "Salida", 2.0, "Venta"),
+        ("A", "Ajuste", 2.0, "Conteo"),
+    ]
+    with pytest.raises(ErrorValidacion, match="Tipo de movimiento desconocido: 'Otro'"):
+        stock.registrar_movimiento("Otro", "A", 1, DIA)
+    with pytest.raises(ProductoNoEncontradoError):
+        stock.registrar_movimiento("Salida", "Z", 1, DIA)
+    with pytest.raises(LimiteStockError):
+        stock.registrar_movimiento("Salida", "A", 3, DIA)
+    with pytest.raises(ErrorValidacion, match="999.999,999"):
+        stock.registrar_ajuste("A", Producto.STOCK_MAXIMO + 1, DIA)
+    assert stock.buscar_producto("A").stock_actual == 2.0
+    assert len(_movimientos(base)) == 3
+
+
+@pytest.mark.parametrize("disparador", [
+    "BEFORE UPDATE ON productos WHEN NEW.codigo='A' BEGIN SELECT RAISE(IGNORE); END",
+    "BEFORE INSERT ON movimientos WHEN NEW.codigo_producto='A'"
+    " BEGIN SELECT RAISE(IGNORE); END",
+])
+def test_movimiento_unitario_revierte_ante_un_fallo_de_sqlite(motor, tmp_path, disparador):
+    base, stock, _ = _armar(tmp_path)
+    stock.guardar_producto(Producto("A", "Agua", precio_venta=10, stock_actual=5))
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute(f"CREATE TRIGGER fallo {disparador}")
+    with pytest.raises(ErrorNegocio, match="No se pudo guardar el movimiento"):
+        stock.registrar_movimiento("Entrada", "A", 1, DIA, "Compra")
+    assert stock.buscar_producto("A").stock_actual == 5
+    assert _movimientos(base) == []
+
+
+def test_un_fallo_del_motor_unitario_no_reintenta_con_python(motor, tmp_path, monkeypatch):
+    if motor != "rust":
+        pytest.skip("el fallo se inyecta en el motor nativo")
+    base, stock, _ = _armar(tmp_path)
+    stock.guardar_producto(Producto("A", "Agua", precio_venta=10, stock_actual=5))
+    original = nucleo.nativo
+    llamadas = []
+
+    class Nativo:
+        def __getattr__(self, nombre):
+            return getattr(original, nombre)
+
+        @staticmethod
+        def stock_movimiento_registrar(*args):
+            llamadas.append(args)
+            raise RuntimeError("fallo inducido")
+
+    def no_llamar(*_args, **_kwargs):
+        raise AssertionError("no debe reintentar con el camino Python")
+
+    monkeypatch.setattr(nucleo, "nativo", Nativo())
+    monkeypatch.setattr(stock, "_aplicar", no_llamar)
+    with pytest.raises(RuntimeError, match="fallo inducido"):
+        stock.registrar_movimiento("Entrada", "A", 1, DIA, "Compra")
     assert len(llamadas) == 1
     assert stock.buscar_producto("A").stock_actual == 5
     assert _movimientos(base) == []
