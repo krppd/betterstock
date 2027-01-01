@@ -1,8 +1,6 @@
 # BetterStock — Inventory Control
 
 [![REUSE status](https://api.reuse.software/badge/github.com/krppd/betterstock)](https://api.reuse.software/info/github.com/krppd/betterstock)
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=krppd_betterstock&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=krppd_betterstock)
-[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=krppd_betterstock&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=krppd_betterstock)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16724/badge)](https://www.bestpractices.dev/es/projects/16724/passing)
 
 BetterStock is a point-of-sale and stock control app for small shops built with Python, PyQt6, and a Rust core (`bst_core`). It runs on the shop's own computer: no server, no online account, no license activation, and no internet needed to sell. Products, sales, customers, the cash register and backups live in a local SQLite database, and passwords are stored as bcrypt hashes.

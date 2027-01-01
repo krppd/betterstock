@@ -53,7 +53,7 @@ def guardar(datos: dict, ruta: Path | None = None) -> bool:
     temporal = destino.with_name(destino.name + ".tmp")
     try:
         destino.parent.mkdir(parents=True, exist_ok=True)
-        temporal.write_text(  # NOSONAR
+        temporal.write_text(
             json.dumps(datos, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8")
         os.replace(temporal, destino)
