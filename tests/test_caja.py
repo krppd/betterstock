@@ -17,9 +17,9 @@ from repositories.turno_repositorio import TurnoRepositorio
 from repositories.venta_repositorio import VentaRepositorio
 from services.backup import ServicioBackup
 from services.caja import ErrorCaja, ServicioCaja
-from services.cierre_caja import ServicioCierre
+from services.cierre_caja import ErrorCierre, ServicioCierre
 from services.estadisticas_ventas import EstadisticasVentas
-from services.turnos import ServicioTurnos
+from services.turnos import ErrorTurno, ServicioTurnos
 
 HOY = date(2026, 11, 7)
 
@@ -126,6 +126,55 @@ def _crear_venta_efectivo(ventas: VentaRepositorio, fecha: date, hora: str, tota
     )
     ventas.agregar(venta)
     return venta
+
+
+@pytest.mark.parametrize("importe", [float("nan"), float("inf"), float("-inf"), 1e100, -.01, 0, .004])
+def test_importe_invalido_no_deja_un_movimiento_confirmado(servicio_caja, base, importe):
+    with pytest.raises(ErrorCaja):
+        servicio_caja.registrar("ingreso", "Cambio", importe, fecha=HOY)
+    with sqlite3.connect(base) as db:
+        assert db.execute("SELECT * FROM caja_movimientos").fetchall() == []
+    with pytest.raises(ValueError):
+        CajaMovimiento(HOY, "10:00:00", "ingreso", "Cambio", importe)
+
+
+@pytest.mark.parametrize("importe", [float("nan"), float("inf"), float("-inf"), 1e100, -.01])
+def test_declaracion_invalida_no_cierra_el_dia(estadisticas, cierres, base, tmp_path, importe):
+    backup = ServicioBackup(base, tmp_path / "copias")
+    servicio = ServicioCierre(estadisticas, cierres, backup)
+    with pytest.raises(ErrorCierre):
+        servicio.cerrar(HOY, importe)
+    assert not servicio.ya_cerrado(HOY)
+    assert backup.listar() == []
+
+
+@pytest.mark.parametrize("importe", [float("nan"), float("inf"), float("-inf"), 1e100, -.01])
+def test_fondo_invalido_no_abre_un_turno(servicio_turnos, importe):
+    with pytest.raises(ErrorTurno):
+        servicio_turnos.abrir(importe, "caja")
+    assert servicio_turnos.abierto() is None
+
+
+@pytest.mark.parametrize("importe", [float("nan"), float("inf"), float("-inf"), 1e100, -.01])
+def test_declaracion_invalida_no_cierra_el_turno(servicio_turnos, importe):
+    turno = servicio_turnos.abrir(10, "caja")
+    with pytest.raises(ErrorTurno):
+        servicio_turnos.cerrar(importe, "caja", "vendedor")
+    assert servicio_turnos.abierto().id_turno == turno.id_turno
+    assert servicio_turnos.abierto().fondo_inicial == 10
+
+
+@pytest.mark.parametrize("importe, centavos", [(1.005, 1.01), (2.675, 2.68), (.005, .01)])
+def test_declaracion_y_diferencia_usan_los_mismos_centavos(
+        servicio_turnos, estadisticas, cierres, base, tmp_path, importe, centavos):
+    cierre = ServicioCierre(estadisticas, cierres, ServicioBackup(base, tmp_path / "copias"))
+    servicio_turnos.abrir(0, "caja")
+    turno = servicio_turnos.cerrar(importe, "caja", "vendedor")
+    dia = cierre.cerrar(HOY, importe)
+    for registro in (turno, servicio_turnos.historial()[0], dia, cierre.historial()[0]):
+        assert registro.efectivo_esperado == 0
+        assert registro.declarado == registro.diferencia == registro.sobrante == centavos
+        assert registro.faltante == 0
 
 
 def test_egreso_descuenta_el_efectivo(servicio_cierre, servicio_caja, ventas):

@@ -1,10 +1,27 @@
 use crate::cantidades;
-use crate::dinero::redondear;
+use crate::dinero::{centavos_validos, redondear};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 type CajaMovimientoNormalizado = (String, String, String, f64, String, String, String, String);
+
+pub fn validar_movimiento_caja(tipo: &str, concepto: &str, importe: f64) -> Result<f64, String> {
+    if tipo != "egreso" && tipo != "ingreso" {
+        return Err(format!("Tipo de movimiento inválido: '{tipo}'"));
+    }
+    if concepto.trim().is_empty() {
+        return Err("El concepto es obligatorio.".to_string());
+    }
+    let importe = redondear(importe, 2);
+    if centavos_validos(importe).is_none() {
+        return Err("El importe no es válido.".to_string());
+    }
+    if importe <= 0.0 {
+        return Err("El importe debe ser mayor a cero.".to_string());
+    }
+    Ok(importe)
+}
 
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
@@ -18,23 +35,13 @@ pub fn caja_movimiento_normalizar(
     anulado_por: &str,
     motivo: &str,
 ) -> PyResult<CajaMovimientoNormalizado> {
-    if tipo != "egreso" && tipo != "ingreso" {
-        return Err(PyValueError::new_err(format!(
-            "Tipo de movimiento inválido: '{tipo}'"
-        )));
-    }
-    let concepto = concepto.trim();
-    if concepto.is_empty() {
-        return Err(PyValueError::new_err("El concepto es obligatorio."));
-    }
-    if importe <= 0.0 {
-        return Err(PyValueError::new_err("El importe debe ser mayor a cero."));
-    }
+    let importe =
+        validar_movimiento_caja(tipo, concepto, importe).map_err(PyValueError::new_err)?;
     Ok((
         hora.trim().to_string(),
         tipo.to_string(),
-        concepto.to_string(),
-        redondear(importe, 2),
+        concepto.trim().to_string(),
+        importe,
         categoria.trim().to_string(),
         usuario.trim().to_string(),
         anulado_por.trim().to_string(),

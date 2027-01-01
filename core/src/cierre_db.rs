@@ -1,7 +1,7 @@
 use crate::arqueo_db::{self, Intervalo, ResultadoPeriodo};
 use crate::db;
 use crate::decimal;
-use crate::dinero::{centavos, desde_centavos, redondear};
+use crate::dinero::{centavos, centavos_validos, desde_centavos, redondear};
 use crate::errores::Error;
 use crate::fecha;
 use crate::py_util::python_str_valor;
@@ -155,6 +155,12 @@ fn leer_turno_abierto(tx: &Transaction<'_>) -> Result<Option<TurnoDatos>, Error>
             Err(_) => Ok(None),
         },
     }
+}
+
+fn centavos_declarados(importe: f64) -> Result<i128, Error> {
+    centavos_validos(importe)
+        .filter(|_| importe >= 0.0)
+        .ok_or_else(|| Error::Validacion("El efectivo declarado no es válido.".to_string()))
 }
 
 fn formatear_importe(cents: i128) -> String {
@@ -321,6 +327,7 @@ pub fn cierre_registrar(
                 "Ese día ya tiene un cierre guardado.".to_string(),
             ));
         }
+        let declarado_cents = centavos_declarados(efectivo_declarado)?;
         let resultado = arqueo_db::calcular_en_transaccion(
             tx, fecha_iso, fecha_iso, None, false,
         )?;
@@ -328,7 +335,7 @@ pub fn cierre_registrar(
         let efectivo_cents = resultado.medios.get("efectivo").copied().unwrap_or(0);
         let total_esperado = desde_centavos(total_cents);
         let efectivo_esperado = desde_centavos(efectivo_cents);
-        let diff_cents = centavos(efectivo_declarado) - efectivo_cents;
+        let diff_cents = declarado_cents - efectivo_cents;
         let diferencia = desde_centavos(diff_cents);
         let sobrante = diferencia.max(0.0);
         let faltante = (-diferencia).max(0.0);
@@ -347,7 +354,7 @@ pub fn cierre_registrar(
                     cantidad_ventas.to_string(),
                     formatear_dos(total_esperado),
                     formatear_dos(efectivo_esperado),
-                    formatear_dos(efectivo_declarado),
+                    formatear_importe(declarado_cents),
                     formatear_dos(diferencia),
                     formatear_dos(sobrante),
                     formatear_dos(faltante),
@@ -365,7 +372,7 @@ pub fn cierre_registrar(
             cantidad_ventas,
             total_esperado,
             efectivo_esperado,
-            efectivo_declarado,
+            desde_centavos(declarado_cents),
             diferencia,
             sobrante,
             faltante,
@@ -425,6 +432,11 @@ pub fn turno_abrir(
         if fondo_inicial < 0.0 {
             return Err(Error::Validacion(
                 "El fondo inicial no puede ser negativo.".to_string(),
+            ));
+        }
+        if centavos_validos(fondo_inicial).is_none() {
+            return Err(Error::Validacion(
+                "El fondo inicial no es válido.".to_string(),
             ));
         }
         let fondo = redondear(fondo_inicial, 2);
@@ -578,6 +590,7 @@ pub fn turno_cerrar(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>) -> Py
                 "Solo quien abrió el turno o un administrador puede cerrarlo.".to_string(),
             ));
         }
+        let declarado_cents = centavos_declarados(declarado)?;
         let (intervalo, desde, hasta) = intervalo_turno(
             &turno.fecha_apertura,
             &turno.hora_apertura,
@@ -599,11 +612,10 @@ pub fn turno_cerrar(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>) -> Py
         let fondo_cents = centavos(turno.fondo_inicial);
         let total_esperado = desde_centavos(fondo_cents + total_cents);
         let efectivo_esperado = desde_centavos(fondo_cents + efectivo_cents);
-        let diff_cents = centavos(declarado) - (fondo_cents + efectivo_cents);
+        let diff_cents = declarado_cents - (fondo_cents + efectivo_cents);
         let diferencia = desde_centavos(diff_cents);
         let sobrante = diferencia.max(0.0);
         let faltante = (-diferencia).max(0.0);
-        let declarado_redondeado = redondear(declarado, 2);
         let medios = medios_texto(&resultado.medios);
         let cambios = tx
             .execute(
@@ -623,7 +635,7 @@ pub fn turno_cerrar(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>) -> Py
                     (resultado.cantidad_ventas as i64).to_string(),
                     formatear_dos(total_esperado),
                     formatear_dos(efectivo_esperado),
-                    formatear_dos(declarado_redondeado),
+                    formatear_importe(declarado_cents),
                     formatear_dos(diferencia),
                     formatear_dos(sobrante),
                     formatear_dos(faltante),
@@ -650,7 +662,7 @@ pub fn turno_cerrar(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>) -> Py
             cantidad_ventas: resultado.cantidad_ventas as i64,
             total_esperado,
             efectivo_esperado,
-            declarado: declarado_redondeado,
+            declarado: desde_centavos(declarado_cents),
             diferencia,
             sobrante,
             faltante,

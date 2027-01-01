@@ -9,12 +9,15 @@ pub fn redondear(n: f64, decimales: u8) -> f64 {
         .unwrap_or(n)
 }
 
+pub fn centavos_validos(n: f64) -> Option<i128> {
+    decimal::parse_finito(&n.to_string(), false)?.a_i128_escalado(2)
+}
+
 pub fn centavos(n: f64) -> i128 {
     if !n.is_finite() {
         return 0;
     }
-    let texto = n.to_string();
-    match decimal::parse_finito(&texto, false).and_then(|valor| valor.a_i128_escalado(2)) {
+    match centavos_validos(n) {
         Some(valor) => valor,
         None => {
             if n.is_sign_negative() {

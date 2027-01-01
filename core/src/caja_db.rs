@@ -1,19 +1,15 @@
 use crate::codigo_db;
 use crate::db;
 use crate::decimal;
-use crate::dinero::redondear;
 use crate::errores::Error;
 use crate::fecha;
+use crate::modelo::validar_movimiento_caja;
 use crate::py_util::{fila_valores, python_str_valor};
 use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use rusqlite::Transaction;
 use rusqlite::types::Value;
-
-fn repr_texto(texto: &str) -> String {
-    format!("'{texto}'")
-}
 
 fn valor_texto(valor: &Value) -> Result<String, String> {
     match valor {
@@ -125,22 +121,9 @@ pub fn caja_registrar(
                 "No se pueden registrar movimientos: el turno está cerrado.".to_string(),
             ));
         }
-        if tipo != "ingreso" && tipo != "egreso" {
-            return Err(Error::Validacion(format!(
-                "Tipo de movimiento inválido: {}",
-                repr_texto(&tipo)
-            )));
-        }
+        let importe =
+            validar_movimiento_caja(&tipo, &concepto, importe).map_err(Error::Validacion)?;
         let concepto = concepto.trim();
-        if concepto.is_empty() {
-            return Err(Error::Validacion("El concepto es obligatorio.".to_string()));
-        }
-        if importe <= 0.0 {
-            return Err(Error::Validacion(
-                "El importe debe ser mayor a cero.".to_string(),
-            ));
-        }
-        let importe = redondear(importe, 2);
         let hora = hora.trim();
         let categoria = categoria.trim();
         let usuario = usuario.trim();
@@ -436,6 +419,8 @@ pub fn caja_repo_agregar(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>) 
     let anulado_por: String = campo(datos, "anulado_por")?.extract()?;
     let motivo_anulacion: String = campo(datos, "motivo_anulacion")?.extract()?;
     db::escribir(ruta, |tx| {
+        let importe =
+            validar_movimiento_caja(&tipo, &concepto, importe).map_err(Error::Validacion)?;
         let cambios = tx
             .execute(
                 "INSERT INTO caja_movimientos(fecha, hora, tipo, concepto, categoria, \
@@ -479,6 +464,8 @@ pub fn caja_repo_actualizar(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict
     let anulado_por: String = campo(datos, "anulado_por")?.extract()?;
     let motivo_anulacion: String = campo(datos, "motivo_anulacion")?.extract()?;
     db::escribir(ruta, |tx| {
+        let importe =
+            validar_movimiento_caja(&tipo, &concepto, importe).map_err(Error::Validacion)?;
         tx.execute(
             "UPDATE caja_movimientos SET fecha = ?, hora = ?, tipo = ?, concepto = ?, \
              categoria = ?, importe = ?, usuario = ?, anulado = ?, anulado_por = ?, \
