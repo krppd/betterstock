@@ -60,6 +60,14 @@ fn es_valido(valor: &str) -> bool {
     }
 }
 
+pub fn normalizar_cuit(valor: &str) -> String {
+    identificador_normalizar_cuit(valor)
+}
+
+pub fn es_cuit_valido(valor: &str) -> bool {
+    identificador_es_cuit_valido(valor)
+}
+
 #[pyfunction]
 pub fn identificador_normalizar_cuit(valor: &str) -> String {
     match partes(valor) {

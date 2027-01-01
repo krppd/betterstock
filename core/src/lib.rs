@@ -79,12 +79,15 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(catalogo_db::cliente_actualizar, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::cliente_guardar, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::cliente_desactivar, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::comercio_guardar, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::comercio_obtener, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::producto_validar_precio, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::producto_validar_cantidad, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::producto_validar_alicuota, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::producto_cantidad_fila, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::categoria_normalizar, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::cliente_normalizar, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::comercio_normalizar, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::producto_desde_fila, m)?)?;
     m.add_function(wrap_pyfunction!(usuario_db::usuario_listar, m)?)?;
     m.add_function(wrap_pyfunction!(usuario_db::usuario_buscar, m)?)?;

@@ -3,22 +3,21 @@ from __future__ import annotations
 from typing import Self
 
 from models.entidad import Entidad
-from models.validacion_identificador import es_cuit_valido, normalizar_cuit
+from utils import nucleo
 
 
 class Comercio(Entidad):
     COLUMNAS: tuple[str, ...] = ("nombre", "direccion", "cuit", "telefono")
 
     def __init__(self, nombre: str, direccion: str, cuit: str, telefono: str) -> None:
-        if not nombre.strip():
-            raise ValueError("El nombre del comercio es obligatorio.")
-        cuit = normalizar_cuit(cuit)
-        if cuit and not es_cuit_valido(cuit):
-            raise ValueError("El CUIT no es válido: revisá los dígitos.")
-        self._nombre = nombre.strip()
-        self._direccion = direccion.strip()
-        self._cuit = cuit
-        self._telefono = telefono.strip()
+        datos = nucleo.nativo.comercio_normalizar({
+            "nombre": nombre, "direccion": direccion,
+            "cuit": cuit, "telefono": telefono,
+        })
+        self._nombre = datos["nombre"]
+        self._direccion = datos["direccion"]
+        self._cuit = datos["cuit"]
+        self._telefono = datos["telefono"]
 
     @property
     def nombre(self) -> str:

@@ -1,5 +1,6 @@
 use crate::db;
 use crate::errores::Error;
+use crate::identificador;
 use crate::py_util::{campo, f64_valor, fila_valores, python_str_valor};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -23,6 +24,8 @@ const PRODUCTO_COLUMNAS: [&str; 12] = [
     "precio_oferta",
     "fecha_vencimiento",
 ];
+
+const COMERCIO_COLUMNAS: [&str; 4] = ["nombre", "direccion", "cuit", "telefono"];
 
 const PRECIO_MAXIMO: f64 = 99_999_999.99;
 const STOCK_MAXIMO: f64 = 999_999.999;
@@ -904,6 +907,74 @@ pub fn cliente_desactivar(py: Python<'_>, ruta: &str, codigo: &str) -> PyResult<
 }
 
 #[pyfunction]
+pub fn comercio_guardar(
+    py: Python<'_>,
+    ruta: &str,
+    datos: &Bound<'_, PyDict>,
+) -> PyResult<Py<PyDict>> {
+    let nombre: String = campo(datos, "nombre")?.extract()?;
+    let direccion: String = campo(datos, "direccion")?.extract()?;
+    let cuit: String = campo(datos, "cuit")?.extract()?;
+    let telefono: String = campo(datos, "telefono")?.extract()?;
+    let nombre = nombre.trim().to_string();
+    if nombre.is_empty() {
+        return Err(Error::Valor("El nombre del comercio es obligatorio.".to_string()).a_pyerr(py));
+    }
+    let cuit = identificador::normalizar_cuit(cuit.trim());
+    if !cuit.is_empty() && !identificador::es_cuit_valido(&cuit) {
+        return Err(
+            Error::Valor("El CUIT no es válido: revisá los dígitos.".to_string()).a_pyerr(py),
+        );
+    }
+    let direccion = direccion.trim().to_string();
+    let telefono = telefono.trim().to_string();
+    db::escribir(ruta, |tx| {
+        tx.execute("DELETE FROM comercio", [])
+            .map_err(db::error_sqlite)?;
+        tx.execute(
+            "INSERT INTO comercio(nombre, direccion, cuit, telefono) VALUES (?, ?, ?, ?)",
+            rusqlite::params![&nombre, &direccion, &cuit, &telefono],
+        )
+        .map_err(db::error_sqlite)?;
+        Ok(())
+    })
+    .map_err(|error| error.a_pyerr(py))?;
+    let diccionario = PyDict::new(py);
+    diccionario.set_item("nombre", &nombre)?;
+    diccionario.set_item("direccion", &direccion)?;
+    diccionario.set_item("cuit", &cuit)?;
+    diccionario.set_item("telefono", &telefono)?;
+    Ok(diccionario.unbind())
+}
+
+#[pyfunction]
+pub fn comercio_obtener(py: Python<'_>, ruta: &str) -> PyResult<Option<Py<PyDict>>> {
+    let filas = db::leer(ruta, |tx| {
+        let mut sentencia = tx
+            .prepare("SELECT nombre, direccion, cuit, telefono FROM comercio ORDER BY rowid")
+            .map_err(db::error_sqlite)?;
+        let filas = sentencia
+            .query_map([], |fila| fila_valores(fila, 4))
+            .map_err(db::error_sqlite)?;
+        let mut salida = Vec::new();
+        for fila in filas {
+            salida.push(fila.map_err(db::error_sqlite)?);
+        }
+        Ok(salida)
+    })
+    .map_err(|error| error.a_pyerr(py))?;
+    for valores in filas {
+        let nombre = python_str_valor(&valores[0]);
+        if !nombre.trim().is_empty() {
+            return Ok(Some(
+                dict_columnas(py, &COMERCIO_COLUMNAS, &valores)?.unbind(),
+            ));
+        }
+    }
+    Ok(None)
+}
+
+#[pyfunction]
 pub fn producto_validar_precio(py: Python<'_>, valor: f64, descripcion: &str) -> PyResult<f64> {
     validar_precio(valor, descripcion)
         .map(|()| valor)
@@ -1055,6 +1126,30 @@ pub fn cliente_normalizar(py: Python<'_>, datos: &Bound<'_, PyDict>) -> PyResult
     salida.set_item("doc_nro", &doc_nro)?;
     salida.set_item("cond_iva", cond_iva)?;
     salida.set_item("email", &email)?;
+    Ok(salida.unbind())
+}
+
+#[pyfunction]
+pub fn comercio_normalizar(py: Python<'_>, datos: &Bound<'_, PyDict>) -> PyResult<Py<PyDict>> {
+    let nombre = campo(datos, "nombre")?.str()?.extract::<String>()?;
+    let nombre = nombre.trim().to_string();
+    if nombre.is_empty() {
+        return Err(Error::Valor("El nombre del comercio es obligatorio.".to_string()).a_pyerr(py));
+    }
+    let direccion = texto_opcional(datos, "direccion")?;
+    let cuit_original = texto_opcional(datos, "cuit")?;
+    let cuit = identificador::normalizar_cuit(&cuit_original);
+    if !cuit.is_empty() && !identificador::es_cuit_valido(&cuit) {
+        return Err(
+            Error::Valor("El CUIT no es válido: revisá los dígitos.".to_string()).a_pyerr(py),
+        );
+    }
+    let telefono = texto_opcional(datos, "telefono")?;
+    let salida = PyDict::new(py);
+    salida.set_item("nombre", &nombre)?;
+    salida.set_item("direccion", &direccion)?;
+    salida.set_item("cuit", &cuit)?;
+    salida.set_item("telefono", &telefono)?;
     Ok(salida.unbind())
 }
 

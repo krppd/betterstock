@@ -4,14 +4,8 @@ from pathlib import Path
 
 from config import DATA_DIR
 from models.comercio import Comercio
-from repositories.sqlite import conectar, ruta_db
-
-
-def _fila(fila) -> dict[str, str]:
-    return {clave: "" if fila[clave] is None else str(fila[clave]) for clave in Comercio.COLUMNAS}
-
-
-_COLUMNAS = "nombre, direccion, cuit, telefono"
+from repositories.sqlite import ruta_db
+from utils import nucleo
 
 
 class ComercioRepositorio:
@@ -27,33 +21,13 @@ class ComercioRepositorio:
         return Comercio.COLUMNAS
 
     def inicializar(self) -> None:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        conexion.close()
+        nucleo.nativo.db_inicializar(str(ruta_db(self._ruta_archivo)))
 
     def guardar(self, comercio: Comercio) -> None:
-        datos = comercio.to_dict()
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            conexion.execute("DELETE FROM comercio")
-            conexion.execute(
-                "INSERT INTO comercio(nombre, direccion, cuit, telefono)"
-                " VALUES (?, ?, ?, ?)",
-                tuple(datos[columna] for columna in Comercio.COLUMNAS),
-            )
-            conexion.commit()
-        finally:
-            conexion.close()
+        nucleo.nativo.comercio_guardar(
+            str(ruta_db(self._ruta_archivo)), comercio.to_dict())
 
     def obtener(self) -> Comercio | None:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            filas = conexion.execute(
-                f"SELECT {_COLUMNAS} FROM comercio ORDER BY rowid"
-            ).fetchall()
-        finally:
-            conexion.close()
-        for fila in filas:
-            datos = _fila(fila)
-            if datos["nombre"]:
-                return Comercio.from_dict(datos)
-        return None
+        fila = nucleo.nativo.comercio_obtener(
+            str(ruta_db(self._ruta_archivo)))
+        return Comercio.from_dict(fila) if fila is not None else None
