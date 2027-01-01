@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import os
 import shutil
-import sqlite3
 import warnings
 from datetime import datetime
 from pathlib import Path
 
 from config import DATA_DIR, OUTPUT_DIR
 from repositories.sqlite import ruta_db
+from utils import nucleo
 
 PREFIJO = "betterstock_"
 SUFIJO = ".db"
@@ -49,18 +49,11 @@ class ServicioBackup:
         destino.parent.mkdir(parents=True, exist_ok=True)
         if not self._ruta_db.is_file():
             raise ErrorBackup(f"No se encontró la base de datos en {self._ruta_db}.")
-
-        origen = self._abrir_lectura()
-        copia = sqlite3.connect(str(destino))
         try:
-            origen.backup(copia)
-        except sqlite3.Error as error:
-            copia.close()
+            nucleo.nativo.backup_generar(str(self._ruta_db), str(destino))
+        except Exception as error:
             destino.unlink(missing_ok=True)
-            origen.close()
             raise ErrorBackup(f"No se pudo copiar la base de datos: {error}") from error
-        copia.close()
-        origen.close()
         self._avisar_copia(destino)
         return destino
 
@@ -89,8 +82,16 @@ class ServicioBackup:
         origen = Path(origen)
         if not origen.is_file():
             raise ErrorBackup(f"No se encontró la copia {origen}.")
-        self._validar(origen)
-
+        try:
+            nucleo.nativo.backup_validar(str(origen))
+        except Exception as error:
+            if str(error) == "danada":
+                raise ErrorBackup(
+                    f"La copia {origen.name} está dañada y no se puede restaurar."
+                ) from error
+            raise ErrorBackup(
+                f"La copia {origen.name} no es una base de datos válida: {error}"
+            ) from error
         if self._ruta_db.is_file():
             try:
                 self.generar()
@@ -98,7 +99,6 @@ class ServicioBackup:
                 raise ErrorBackup(
                     f"No se pudo respaldar la base actual, se aborta la restauración: {error}"
                 ) from error
-
         destino = self._ruta_db
         destino.parent.mkdir(parents=True, exist_ok=True)
         temporal = destino.with_name(destino.name + ".restaurando")
@@ -121,30 +121,6 @@ class ServicioBackup:
 
     def _avisar_copia(self, ruta: Path) -> None:
         return
-
-    def _abrir_lectura(self) -> sqlite3.Connection:
-        uri = f"file:{self._ruta_db.as_posix()}?mode=ro"
-        try:
-            conexion = sqlite3.connect(uri, uri=True)
-            conexion.execute("SELECT 1 FROM sqlite_master LIMIT 1")
-            return conexion
-        except sqlite3.Error:
-            return sqlite3.connect(str(self._ruta_db))
-
-    @staticmethod
-    def _validar(origen: Path) -> None:
-        conexion = None
-        try:
-            conexion = sqlite3.connect(f"file:{origen.as_posix()}?mode=ro", uri=True)
-            conexion.execute("SELECT name FROM sqlite_master LIMIT 1").fetchone()
-            resultado = conexion.execute("PRAGMA integrity_check").fetchone()
-        except sqlite3.Error as error:
-            raise ErrorBackup(f"La copia {origen.name} no es una base de datos válida: {error}") from error
-        finally:
-            if conexion is not None:
-                conexion.close()
-        if not resultado or str(resultado[0]).lower() != "ok":
-            raise ErrorBackup(f"La copia {origen.name} está dañada y no se puede restaurar.")
 
     def _nombre_disponible(self) -> Path:
         carpeta = self.directorio_backups()

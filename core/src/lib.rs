@@ -3,6 +3,7 @@
 use pyo3::prelude::*;
 
 mod arqueo;
+mod backup_db;
 mod cantidades;
 mod db;
 mod decimal;
@@ -42,6 +43,8 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(arqueo::arqueo_calcular, m)?)?;
     m.add_function(wrap_pyfunction!(schema::db_inicializar, m)?)?;
     m.add_function(wrap_pyfunction!(schema::db_version_esquema, m)?)?;
+    m.add_function(wrap_pyfunction!(backup_db::backup_generar, m)?)?;
+    m.add_function(wrap_pyfunction!(backup_db::backup_validar, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_subtotal, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_iva_incluido, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_totales, m)?)?;
