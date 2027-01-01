@@ -4,6 +4,7 @@ use pyo3::prelude::*;
 
 mod arqueo;
 mod cantidades;
+mod db;
 mod decimal;
 mod devoluciones;
 mod dinero;
@@ -12,6 +13,7 @@ mod estadisticas;
 mod fecha;
 mod identificador;
 mod recuento;
+mod schema;
 mod stock;
 mod ventas;
 
@@ -37,6 +39,8 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(recuento::stock_recuento_preparar, m)?)?;
     m.add_function(wrap_pyfunction!(recuento::stock_recuento_aplicar, m)?)?;
     m.add_function(wrap_pyfunction!(arqueo::arqueo_calcular, m)?)?;
+    m.add_function(wrap_pyfunction!(schema::db_inicializar, m)?)?;
+    m.add_function(wrap_pyfunction!(schema::db_version_esquema, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_subtotal, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_iva_incluido, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_totales, m)?)?;
