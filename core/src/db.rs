@@ -117,11 +117,21 @@ mod tests {
             .unwrap();
         drop(conexion);
         let resultado = escribir(&ruta, |tx| {
-            tx.execute("INSERT INTO hijo(padre_id) VALUES (99)", [])
-                .map_err(error_sqlite)?;
+            assert_eq!(
+                tx.execute("INSERT INTO hijo(padre_id) VALUES (99)", [])
+                    .unwrap(),
+                1
+            );
+            let visible: i64 = tx
+                .query_row("SELECT padre_id FROM hijo", [], |fila| fila.get(0))
+                .unwrap();
+            assert_eq!(visible, 99);
             Ok(())
         });
-        assert!(resultado.is_err());
+        assert!(
+            matches!(resultado, Err(Error::Sqlite(ref error)) if error.contains("FOREIGN KEY")),
+            "{resultado:?}"
+        );
         let conexion = Connection::open(&ruta).unwrap();
         let cantidad: i64 = conexion
             .query_row("SELECT COUNT(*) FROM hijo", [], |fila| fila.get(0))
@@ -134,17 +144,23 @@ mod tests {
     #[test]
     fn escribir_revierte_si_el_closure_falla() {
         let ruta = ruta_prueba("rollback");
-        let conexion = Connection::open(&ruta).unwrap();
-        conexion
-            .execute_batch("CREATE TABLE movimientos(id INTEGER PRIMARY KEY, valor TEXT);")
-            .unwrap();
-        drop(conexion);
+        schema::inicializar(&ruta).unwrap();
         let resultado: Result<(), Error> = escribir(&ruta, |tx| {
-            tx.execute("INSERT INTO movimientos(valor) VALUES ('x')", [])
-                .map_err(error_sqlite)?;
+            assert_eq!(
+                tx.execute(
+                    "INSERT INTO movimientos(fecha,codigo_producto,tipo,cantidad)
+                 VALUES ('2026-07-12','A','Entrada',1)",
+                    []
+                )
+                .unwrap(),
+                1
+            );
             Err(Error::Negocio("fallo".to_string()))
         });
-        assert!(resultado.is_err());
+        assert!(
+            matches!(resultado, Err(Error::Negocio(ref error)) if error == "fallo"),
+            "{resultado:?}"
+        );
         let conexion = Connection::open(&ruta).unwrap();
         let cantidad: i64 = conexion
             .query_row("SELECT COUNT(*) FROM movimientos", [], |fila| fila.get(0))
@@ -157,17 +173,19 @@ mod tests {
     #[test]
     fn leer_no_permite_escrituras() {
         let ruta = ruta_prueba("lectura");
-        let conexion = Connection::open(&ruta).unwrap();
-        conexion
-            .execute_batch("CREATE TABLE productos(codigo TEXT PRIMARY KEY);")
-            .unwrap();
-        drop(conexion);
+        schema::inicializar(&ruta).unwrap();
         let resultado: Result<(), Error> = leer(&ruta, |tx| {
-            tx.execute("INSERT INTO productos(codigo) VALUES ('A')", [])
-                .map_err(error_sqlite)?;
+            tx.execute(
+                "INSERT INTO productos(codigo,nombre) VALUES ('A','Agua')",
+                [],
+            )
+            .map_err(error_sqlite)?;
             Ok(())
         });
-        assert!(resultado.is_err());
+        assert!(
+            matches!(resultado, Err(Error::Sqlite(ref error)) if error.contains("readonly")),
+            "{resultado:?}"
+        );
         let conexion = Connection::open(&ruta).unwrap();
         let cantidad: i64 = conexion
             .query_row("SELECT COUNT(*) FROM productos", [], |fila| fila.get(0))

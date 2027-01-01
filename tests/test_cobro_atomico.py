@@ -67,38 +67,30 @@ def test_toda_escritura_del_cobro_es_obligatoria(caja, sentencia, fallo):
     assert ventas.venta.total == 45
 
 
-def test_error_al_confirmar_revierte_incluso_el_comprobante(caja, motor, monkeypatch):
+def test_error_al_confirmar_revierte_incluso_el_comprobante(caja, motor, fallar_al_confirmar):
     base, _, ventas, avisos = caja
     anterior = _estado(base)
-    if motor == "rust":
-        with closing(sqlite3.connect(base)) as db, db:
-            db.execute("PRAGMA foreign_keys=ON")
-            db.execute("CREATE TABLE padre_ref(id INTEGER PRIMARY KEY)")
-            db.execute(
-                "CREATE TABLE hijo_ref(padre_id INTEGER REFERENCES padre_ref(id)"
-                " DEFERRABLE INITIALLY DEFERRED)")
-            db.execute(
-                "CREATE TRIGGER fallo AFTER INSERT ON ventas BEGIN"
-                " INSERT INTO hijo_ref(padre_id) VALUES (999); END")
-    else:
-        conectar = sqlite3.connect
-
-        def sin_commit(*args, **kwargs):
-            db = conectar(*args, **kwargs)
-
-            def autorizar(accion, operacion, *_):
-                if accion == sqlite3.SQLITE_TRANSACTION and operacion == "COMMIT":
-                    return sqlite3.SQLITE_DENY
-                return sqlite3.SQLITE_OK
-
-            db.set_authorizer(autorizar)
-            return db
-
-        monkeypatch.setattr(sqlite3, "connect", sin_commit)
-    with pytest.raises(ErrorNegocio):
+    fallar_al_confirmar(base, "INSERT ON ventas")
+    with pytest.raises(ErrorNegocio) as fallo:
         ventas.cobrar(date.today(), medio_pago=METODO_EFECTIVO)
+    assert isinstance(fallo.value.__cause__, sqlite3.OperationalError)
+    assert "FOREIGN KEY" in str(fallo.value.__cause__)
     assert _estado(base) == anterior
     assert avisos == []
+    assert ventas.venta.total == 45
+
+
+def test_commit_de_anulacion_fallido_no_repone_stock_ni_notifica(caja, fallar_al_confirmar):
+    base, _, ventas, avisos = caja
+    venta = ventas.cobrar(date.today(), medio_pago=METODO_EFECTIVO)
+    anterior = _estado(base)
+    fallar_al_confirmar(base, "UPDATE OF estado ON ventas")
+    with pytest.raises(ErrorNegocio) as fallo:
+        ventas.anular(venta.referencia, date.today())
+    assert isinstance(fallo.value.__cause__, sqlite3.OperationalError)
+    assert "FOREIGN KEY" in str(fallo.value.__cause__)
+    assert _estado(base) == anterior
+    assert avisos == [anterior]
 
 
 @pytest.mark.parametrize("cambio", [

@@ -150,6 +150,21 @@ def test_fallo_entre_ajustes_revierte_el_lote(inventario, disparador):
     assert not avisos
 
 
+def test_el_commit_fallido_revierte_todos_los_ajustes(inventario, fallar_al_confirmar):
+    stock, servicio = inventario
+    cambios = servicio.preparar({"A": 3, "B": 4})
+    antes = _estado(stock)
+    avisos = []
+    stock.repositorio_productos.observar_cambios(lambda: avisos.append(_estado(stock)))
+    fallar_al_confirmar(stock.base, "INSERT ON movimientos WHEN NEW.codigo_producto = 'B'")
+    with pytest.raises(ErrorNegocio) as fallo:
+        servicio.aplicar_confirmados(cambios)
+    assert isinstance(fallo.value.__cause__, sqlite3.OperationalError)
+    assert "FOREIGN KEY" in str(fallo.value.__cause__)
+    assert _estado(stock) == antes
+    assert not avisos
+
+
 def test_dos_cajas_confirman_el_mismo_saldo_una_sola_vez(inventario):
     stock, servicio = inventario
     barrera = Barrier(2, timeout=10)

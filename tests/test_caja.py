@@ -93,8 +93,9 @@ def caja_repo(base) -> CajaMovimientoRepositorio:
 
 
 @pytest.fixture
-def servicio_cierre(estadisticas, cierres) -> ServicioCierre:
-    return ServicioCierre(estadisticas, cierres, backup=ServicioBackup(base=cierres.ruta_archivo))
+def servicio_cierre(estadisticas, cierres, tmp_path) -> ServicioCierre:
+    backup = ServicioBackup(base=cierres.ruta_archivo, directorio=tmp_path / "backups")
+    return ServicioCierre(estadisticas, cierres, backup=backup)
 
 
 @pytest.fixture
@@ -412,6 +413,29 @@ def test_dia_cerrado_bloquea(servicio_cierre, servicio_caja, codigos, ventas):
             codigo=codigo,
             motivo="Intento anular cerrado",
         )
+
+
+@pytest.mark.parametrize("evento", ["INSERT ON cierres", "UPDATE ON turnos", "INSERT ON caja_movimientos"])
+def test_el_commit_fallido_no_deja_cierre_movimiento_o_backup(
+        base, servicio_cierre, servicio_caja, servicio_turnos, reloj, evento, fallar_al_confirmar):
+    servicio_turnos.abrir(100, "caja")
+    assert servicio_cierre.total_backups() == 0
+    fallar_al_confirmar(base, evento)
+    with closing(sqlite3.connect(base)) as db:
+        anterior = db.execute("SELECT * FROM turnos").fetchall()
+    with pytest.raises(sqlite3.OperationalError, match="FOREIGN KEY"):
+        if evento == "INSERT ON cierres":
+            servicio_cierre.cerrar(HOY, 0)
+        elif evento == "UPDATE ON turnos":
+            servicio_turnos.cerrar(100, "caja", "vendedor")
+        else:
+            servicio_caja.registrar("ingreso", "Cambio", 5, fecha=HOY)
+    assert not servicio_cierre.ya_cerrado(HOY)
+    assert servicio_cierre.ultimo_backup is None and servicio_cierre.total_backups() == 0
+    assert servicio_caja.listar() == []
+    with closing(sqlite3.connect(base)) as db:
+        assert db.execute("SELECT * FROM turnos").fetchall() == anterior
+        assert db.execute("SELECT * FROM hijo_ref").fetchall() == []
 
 
 def test_un_turno_ya_cerrado_en_otra_caja_no_admite_movimientos(

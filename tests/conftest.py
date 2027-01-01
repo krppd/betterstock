@@ -1,6 +1,23 @@
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
+
 import pytest
+
+
+@pytest.fixture
+def fallar_al_confirmar():
+    def instalar(base, evento):
+        with closing(sqlite3.connect(base)) as db, db:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("CREATE TABLE padre_ref(id INTEGER PRIMARY KEY)")
+            db.execute("CREATE TABLE hijo_ref(padre_id INTEGER REFERENCES padre_ref(id)"
+                       " DEFERRABLE INITIALLY DEFERRED)")
+            db.execute(f"CREATE TRIGGER fallo AFTER {evento} BEGIN"
+                       " INSERT INTO hijo_ref(padre_id) VALUES (999); END")
+
+    return instalar
 
 
 @pytest.fixture(scope="session")
