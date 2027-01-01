@@ -63,15 +63,18 @@ class ServicioRecuento:
 
     def aplicar_confirmados(self, cambios: list[CambioRecuento],
                             fecha: date | None = None) -> list[MovimientoAjuste]:
-        return self.aplicar({c.codigo: c.contado for c in cambios}, fecha,
-                            esperados={c.codigo: c.anterior for c in cambios})
+        return self._aplicar([(c.codigo, str(c.contado)) for c in cambios], fecha,
+                             {c.codigo: c.anterior for c in cambios})
 
     def aplicar(self, conteos: Conteos, fecha: date | None = None, *,
                 esperados: dict[str, float] | None = None) -> list[MovimientoAjuste]:
-        if not conteos:
+        return self._aplicar(_entradas(conteos), fecha, esperados)
+
+    def _aplicar(self, entradas: list[tuple[str, str]], fecha: date | None,
+                 esperados: dict[str, float] | None) -> list[MovimientoAjuste]:
+        if not entradas:
             return []
         dia = fecha.date() if isinstance(fecha, datetime) else fecha or date.today()
-        entradas = _entradas(conteos)
         filas = self._nativo(
             nucleo.nativo.stock_recuento_aplicar,
             str(self._gestor_stock.base), entradas, dia.isoformat(), esperados,

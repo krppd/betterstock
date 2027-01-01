@@ -200,6 +200,29 @@ def test_aplica_solo_filas_incluidas_en_la_confirmacion(inventario):
     assert stock.buscar_producto("B").stock_actual == 19
 
 
+@pytest.mark.parametrize("saldo", ["ilegible", b"\xff", -5, 1e30, float("inf")])
+def test_no_confirma_si_el_saldo_se_dano_despues_de_la_previa(inventario, saldo):
+    stock, servicio = inventario
+    cambios = servicio.preparar({"A": 3, "B": 4})
+    assert [c.anterior for c in cambios] == [10, 20]
+    with closing(sqlite3.connect(stock.base)) as db, db:
+        db.execute("UPDATE productos SET stock_actual = ? WHERE codigo = 'B'", (saldo,))
+    antes = _estado(stock)
+    with pytest.raises(ErrorValidacion, match="Cambió el stock del producto B"):
+        servicio.aplicar_confirmados(cambios)
+    assert _estado(stock) == antes
+
+
+@pytest.mark.parametrize("segundo", [3, 7])
+def test_confirmar_dos_conteos_del_mismo_codigo_no_elige_el_ultimo(inventario, segundo):
+    stock, servicio = inventario
+    cambios = servicio.preparar({"A": 3, "B": 4}) + servicio.preparar({"A": segundo})
+    antes = _estado(stock)
+    with pytest.raises(ErrorValidacion, match="repetido"):
+        servicio.aplicar_confirmados(cambios)
+    assert _estado(stock) == antes
+
+
 def test_cancelar_con_filtro_y_agrupar_invalidos(inventario, monkeypatch):
     stock, _ = inventario
     vista = VentanaRecuento(stock)
