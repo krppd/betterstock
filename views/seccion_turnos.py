@@ -89,11 +89,19 @@ class SeccionTurnos(SimpleCardWidget, VentanaBase):
     def caja(self, valor: ServicioCaja | None) -> None:
         self._caja = valor
 
-    def actualizar(self, dia_cerrado: bool = False) -> None:
+    def actualizar(self, dia_cerrado: bool = False) -> bool:
         if self._caja is None:
             self._caja = getattr(self._servicio, "caja", None)
-        turno = self._servicio.abierto()
-        if dia_cerrado:
+        try:
+            turno = self._servicio.abierto()
+            arqueo = self._servicio.arqueo(turno) if turno is not None else None
+        except ErrorTurno as error:
+            self.lblEstado.setText(str(error))
+            self.btnAbrir.setEnabled(False)
+            self.btnCerrar.setEnabled(False)
+            self.tabla.setRowCount(0)
+            return False
+        if dia_cerrado and turno is None:
             self.lblEstado.setText("Día cerrado: operaciones de turno deshabilitadas.")
             self.lblEstado.setTextColor(*_tinta("gris_medio"))
             self.btnAbrir.setEnabled(False)
@@ -107,7 +115,6 @@ class SeccionTurnos(SimpleCardWidget, VentanaBase):
             self.btnCerrar.setEnabled(False)
             self.btnCerrar.setToolTip("")
         else:
-            arqueo = self._servicio.arqueo(turno)
             self.lblEstado.setText(
                 f"Turno #{turno.id_turno} Abierto · Fondo {formatear_dinero(turno.fondo_inicial)} · "
                 f"Esperado {formatear_dinero(arqueo.efectivo_esperado)}"
@@ -120,17 +127,15 @@ class SeccionTurnos(SimpleCardWidget, VentanaBase):
                 "" if puede_cerrar
                 else "Solo quien abrió el turno o un administrador puede cerrarlo.")
 
-        self._cargar_historial()
+        self._cargar_historial(arqueo)
+        return turno is not None
 
     def _puede_cerrar(self, turno) -> bool:
         return (self._admin or not turno.usuario_apertura
                 or turno.usuario_apertura.casefold() == self._usuario.casefold())
 
-    def _cargar_historial(self) -> None:
+    def _cargar_historial(self, arqueo_abierto) -> None:
         filas: list[list[str]] = []
-        abierto = self._servicio.abierto()
-        arqueo_abierto = (self._servicio.arqueo(abierto)
-                          if abierto is not None else None)
         for turno in self._servicio.historial():
             cierre = (f"{turno.cierre_texto} · {turno.usuario_cierre}"
                       if turno.cerrado else "Abierto")
@@ -176,7 +181,11 @@ class SeccionTurnos(SimpleCardWidget, VentanaBase):
             padre.recalcular()
 
     def cerrar(self) -> None:
-        turno = self._servicio.abierto()
+        try:
+            turno = self._servicio.abierto()
+        except ErrorTurno:
+            self.actualizar()
+            return
         if turno is None:
             self.mostrar_advertencia(
                 "Turno de caja", "No hay un turno abierto para cerrar.")

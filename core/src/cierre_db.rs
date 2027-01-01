@@ -116,7 +116,9 @@ fn turno_desde_valores(valores: &[Value]) -> Result<TurnoDatos, String> {
         fecha_apertura,
         hora_apertura: valor_texto(&valores[2])?,
         usuario_apertura: valor_texto(&valores[3])?.trim().to_string(),
-        fondo_inicial: valor_f64(&valores[4]).unwrap_or(0.0),
+        fondo_inicial: valor_f64(&valores[4])
+            .filter(|fondo| *fondo >= 0.0 && centavos_validos(*fondo).is_some())
+            .ok_or_else(|| "El fondo inicial del turno no es válido.".to_string())?,
         fecha_cierre,
         hora_cierre: valor_texto(&valores[6])?,
         usuario_cierre: valor_texto(&valores[7])?.trim().to_string(),
@@ -148,13 +150,8 @@ fn leer_turno_abierto(tx: &Transaction<'_>) -> Result<Option<TurnoDatos>, Error>
         .query_row(&sql, [], |fila| fila_valores(fila, 18))
         .optional()
         .map_err(db::error_sqlite)?;
-    match fila {
-        None => Ok(None),
-        Some(valores) => match turno_desde_valores(&valores) {
-            Ok(turno) => Ok(Some(turno)),
-            Err(_) => Ok(None),
-        },
-    }
+    fila.map(|valores| turno_desde_valores(&valores).map_err(Error::Validacion))
+        .transpose()
 }
 
 fn centavos_declarados(importe: f64) -> Result<i128, Error> {
@@ -409,23 +406,13 @@ pub fn turno_abrir(
     notas: &str,
 ) -> PyResult<i64> {
     db::escribir(ruta, |tx| {
-        let abierto: Option<String> = tx
-            .query_row(
-                "SELECT usuario_apertura FROM turnos WHERE estado = 'abierto' \
-                 ORDER BY id DESC LIMIT 1",
-                [],
-                |fila| fila.get::<_, Option<String>>(0),
-            )
-            .optional()
-            .map_err(db::error_sqlite)?
-            .flatten();
-        if let Some(usuario_apertura) = abierto {
+        if let Some(abierto) = leer_turno_abierto(tx)? {
             return Err(Error::Validacion(format!(
                 "Ya hay un turno abierto por {}.",
-                if usuario_apertura.trim().is_empty() {
+                if abierto.usuario_apertura.is_empty() {
                     "otro usuario"
                 } else {
-                    usuario_apertura.as_str()
+                    abierto.usuario_apertura.as_str()
                 }
             )));
         }

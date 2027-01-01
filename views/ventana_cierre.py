@@ -130,7 +130,6 @@ class VentanaCaja(QWidget, VentanaBase):
         conservar_aplicacion()
         self.setWindowTitle("Caja")
         self._servicio = servicio
-        self._turnos = turnos
         self._caja = caja if caja is not None else getattr(servicio, "caja", None)
         self._usuario = usuario
         self._nombre_comercio = nombre_comercio
@@ -435,17 +434,11 @@ class VentanaCaja(QWidget, VentanaBase):
             if self.seccion_turnos is not None and self.seccion_turnos.caja is None:
                 self.seccion_turnos.caja = self._caja
 
-        turno_abierto = False
-        if self._turnos is not None:
-            turno = self._turnos.abierto()
-            turno_abierto = (turno is not None)
-
         ya_cerrado = self._servicio.ya_cerrado(self.dia)
+        turno_abierto = (self.seccion_turnos is not None
+                         and self.seccion_turnos.actualizar(dia_cerrado=ya_cerrado))
         if turno_abierto:
             ya_cerrado = False
-
-        if self.seccion_turnos is not None:
-            self.seccion_turnos.actualizar(dia_cerrado=ya_cerrado)
 
         arqueo = self._servicio.arqueo(self.dia)
         self._arqueo_actual = arqueo

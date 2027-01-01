@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import date, datetime
+from threading import Barrier
 from types import SimpleNamespace
 
 import pytest
@@ -105,6 +108,78 @@ def test_abrir_deja_el_turno_abierto(servicio, reloj):
 
     with pytest.raises(ErrorTurno, match="Ya hay un turno abierto"):
         servicio.abrir(100, "maria")
+
+
+def test_un_turno_heredado_sin_usuario_impide_otra_apertura(servicio, base, reloj):
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute("INSERT INTO turnos(fecha_apertura,hora_apertura,usuario_apertura,fondo_inicial)"
+                   " VALUES(?, '07:00:00', NULL, 25)", (HOY.isoformat(),))
+    assert servicio.abierto().fondo_inicial == 25
+    with pytest.raises(ErrorTurno, match="Ya hay un turno abierto"):
+        servicio.abrir(50, "otro")
+    with closing(sqlite3.connect(base)) as db:
+        assert db.execute("SELECT usuario_apertura, fondo_inicial FROM turnos").fetchall() == [(None, 25)]
+
+
+@pytest.mark.parametrize("columna, valor", [
+    ("fecha_apertura", "2026-02-29"), ("fondo_inicial", "ilegible"),
+    ("fondo_inicial", float("inf")), ("fondo_inicial", -10),
+])
+def test_turno_abierto_ilegible_no_se_oculta_o_sobrescribe(servicio, base, reloj, columna, valor):
+    servicio.abrir(100, "empleado")
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute(f"UPDATE turnos SET {columna} = ?", (valor,))
+        anterior = db.execute("SELECT * FROM turnos").fetchall()
+    with pytest.raises(ErrorTurno):
+        servicio.abierto()
+    with pytest.raises(ErrorTurno):
+        servicio.arqueo()
+    with pytest.raises(ErrorTurno):
+        servicio.cerrar(100, "empleado", Usuario.PERMISO_VENDEDOR)
+    with pytest.raises(ErrorTurno):
+        servicio.abrir(50, "otro")
+    with closing(sqlite3.connect(base)) as db:
+        assert db.execute("SELECT * FROM turnos").fetchall() == anterior
+
+
+def test_dos_cajas_solo_abren_y_cierran_una_vez(servicio, base, reloj):
+    barrera = Barrier(2, timeout=10)
+
+    def intentar(accion):
+        caja = ServicioTurnos(TurnoRepositorio(base), VentaRepositorio(base))
+        barrera.wait()
+        try:
+            if accion == "abrir":
+                return caja.abrir(90, "empleado").id_turno
+            return caja.cerrar(95, "empleado", Usuario.PERMISO_VENDEDOR).id_turno
+        except ErrorTurno as error:
+            assert ("Ya hay un turno" if accion == "abrir" else "No hay un turno") in str(error)
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for accion in ("abrir", "cerrar"):
+            assert set(pool.map(intentar, [accion, accion])) == {1, None}
+    unico, = servicio.historial()
+    assert unico.cerrado and unico.declarado == 95 and unico.diferencia == 5
+
+
+def test_caja_informa_un_turno_ilegible_y_permite_recuperarlo(servicio, base, ventas, aplicacion):
+    servicio.abrir(50, "empleado")
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute("UPDATE turnos SET fondo_inicial = 'ilegible'")
+    cierre = ServicioCierre(EstadisticasVentas(ventas), CierreRepositorio(base))
+    vista = VentanaCierre(cierre, "empleado", Usuario.PERMISO_ADMIN, turnos=servicio)
+    try:
+        seccion = vista.seccion_turnos
+        assert not seccion.btnAbrir.isEnabled() and not seccion.btnCerrar.isEnabled()
+        assert "fondo" in seccion.lblEstado.text().lower()
+        with closing(sqlite3.connect(base)) as db, db:
+            db.execute("UPDATE turnos SET fondo_inicial = 50")
+        vista.recalcular()
+        assert not seccion.btnAbrir.isEnabled() and seccion.btnCerrar.isEnabled()
+        assert servicio.abierto().fondo_inicial == 50
+    finally:
+        vista.deleteLater()
 
 
 def test_arqueo_cuenta_fondo_y_ventas_sin_consultar_cuentas(servicio, ventas, base, reloj):

@@ -60,8 +60,11 @@ class ServicioTurnos:
         self._turnos.inicializar()
 
     def abierto(self) -> Turno | None:
-        datos = nucleo.nativo.turno_abierto(
-            str(ruta_db(self._turnos.ruta_archivo)))
+        try:
+            datos = nucleo.nativo.turno_abierto(
+                str(ruta_db(self._turnos.ruta_archivo)))
+        except ErrorValidacion as error:
+            raise ErrorTurno(str(error)) from error
         return _turno_desde_nativo(datos) if datos is not None else None
 
     def abrir(self, fondo_inicial: float, usuario: str,
