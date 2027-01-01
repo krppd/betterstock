@@ -1,8 +1,8 @@
-import io
 import json
 
 import pytest
-from PIL import Image
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice
+from PyQt6.QtGui import QColor, QImage, QImageReader
 
 from services.fotos import (
     MAX_RESULTADOS,
@@ -19,10 +19,14 @@ from services.fotos import (
 
 
 def imagen_bytes(ancho=100, alto=80, formato="PNG"):
-    imagen = Image.new("RGB", (ancho, alto), color=(10, 120, 200))
-    buffer = io.BytesIO()
-    imagen.save(buffer, format=formato)
-    return buffer.getvalue()
+    imagen = QImage(ancho, alto, QImage.Format.Format_RGB32)
+    imagen.fill(QColor(10, 120, 200))
+    datos = QByteArray()
+    buffer = QBuffer(datos)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    imagen.save(buffer, formato)
+    buffer.close()
+    return bytes(datos)
 
 
 def test_nombre_archivo_sanea_codigo():
@@ -34,9 +38,12 @@ def test_nombre_archivo_sanea_codigo():
 def test_guardar_bytes_convierte_y_achica(tmp_path):
     ruta = guardar_bytes(imagen_bytes(2000, 1000), "1001", destino=tmp_path)
     assert ruta.name == "1001.png"
-    with Image.open(ruta) as final:
-        assert final.format == "PNG"
-        assert max(final.size) <= 800
+    lector = QImageReader(str(ruta))
+    assert bytes(lector.format()).lower() == b"png"
+    assert lector.canRead()
+    final = lector.read()
+    assert not final.isNull()
+    assert max(final.width(), final.height()) <= 800
 
 
 def test_guardar_bytes_rechaza_basura(tmp_path):

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import io
 import json
 
 import pytest
-from PIL import Image
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice
+from PyQt6.QtGui import QColor, QImage, QImageReader
 from PyQt6.QtWidgets import QApplication
 
 from services.fotos import Candidata, ErrorFoto, ProveedorFotos
@@ -35,10 +35,14 @@ def busqueda_apagada():
 
 
 def imagen_bytes(ancho=40, alto=30) -> bytes:
-    imagen = Image.new("RGB", (ancho, alto), color=(10, 120, 200))
-    buffer = io.BytesIO()
-    imagen.save(buffer, format="PNG")
-    return buffer.getvalue()
+    imagen = QImage(ancho, alto, QImage.Format.Format_RGB32)
+    imagen.fill(QColor(10, 120, 200))
+    datos = QByteArray()
+    buffer = QBuffer(datos)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    imagen.save(buffer, "PNG")
+    buffer.close()
+    return bytes(datos)
 
 
 @pytest.fixture
@@ -117,7 +121,13 @@ def test_la_ventana_guarda_la_foto_con_el_codigo_del_producto(aplicacion, busque
     dialogo.guardar()
     assert dialogo.ruta_guardada is not None
     assert dialogo.ruta_guardada.name == "AB_12.png"
-    assert dialogo.ruta_guardada.read_bytes() == imagen_bytes()
+    lector = QImageReader(str(dialogo.ruta_guardada))
+    assert bytes(lector.format()).lower() == b"png"
+    assert lector.canRead()
+    guardada = lector.read()
+    assert guardada.width() == 40
+    assert guardada.height() == 30
+    assert guardada.pixelColor(5, 5).rgb() == QColor(10, 120, 200).rgb()
 
 
 def test_la_ventana_no_guarda_sin_haber_elegido_una_foto(aplicacion, busqueda_en_linea, monkeypatch) -> None:

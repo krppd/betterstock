@@ -4,9 +4,8 @@
 pytest==9.2.0
 pytest-xdist==3.9.0
 
-# Sólo los usan tests: test_grafico_etiquetas.py (matplotlib) y test_scroll.py (QtCharts)
+# Sólo lo usa tests: test_scroll.py (QtCharts)
 PyQt6-Charts==6.12.1
-matplotlib==3.11.2
 
 # Analisis estatico
 ruff==0.17.8

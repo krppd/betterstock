@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import io
 import json
 import re
 import urllib.parse
@@ -9,8 +8,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image
-
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+from PyQt6.QtGui import QImage, QImageReader
 
 from config import RECURSOS_DIR
 
@@ -146,18 +145,46 @@ def ruta_foto(codigo: str, destino: Path | None = None) -> str:
     return ""
 
 
+_FORMATOS_IMAGEN = {
+    b"png", b"jpeg", b"jpg", b"jfif", b"gif", b"webp",
+    b"bmp", b"tif", b"tiff", b"ico",
+}
+
+
+def _leer_imagen(datos: bytes) -> QImage:
+    contenido = QByteArray(datos)
+    buffer = QBuffer(contenido)
+    if not buffer.open(QIODevice.OpenModeFlag.ReadOnly):
+        raise ErrorFoto("El archivo no es una imagen válida.")
+    lector = QImageReader(buffer)
+    if not lector.canRead() or bytes(lector.format()).lower() not in _FORMATOS_IMAGEN:
+        raise ErrorFoto("El archivo no es una imagen válida.")
+    imagen = lector.read()
+    if imagen.isNull():
+        raise ErrorFoto("El archivo no es una imagen válida.")
+    return imagen
+
+
 def guardar_bytes(datos: bytes, codigo: str, destino: Path | None = None) -> Path:
     try:
-        imagen = Image.open(io.BytesIO(datos))
-        imagen.verify()
-        imagen = Image.open(io.BytesIO(datos)).convert("RGB")
+        imagen = _leer_imagen(datos).convertToFormat(QImage.Format.Format_RGB888)
+    except ErrorFoto:
+        raise
     except Exception as error:
         raise ErrorFoto("El archivo no es una imagen válida.") from error
-    imagen.thumbnail((LADO_MAXIMO, LADO_MAXIMO))
+    if imagen.isNull():
+        raise ErrorFoto("El archivo no es una imagen válida.")
+    if max(imagen.width(), imagen.height()) > LADO_MAXIMO:
+        imagen = imagen.scaled(
+            LADO_MAXIMO, LADO_MAXIMO,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
     destino = destino if destino is not None else DIR_FOTOS
     destino.mkdir(parents=True, exist_ok=True)
     ruta = destino / nombre_archivo(codigo)
-    imagen.save(ruta, format="PNG")
+    if not imagen.save(str(ruta), "PNG"):
+        raise ErrorFoto("No se pudo guardar la imagen.")
     return ruta
 
 

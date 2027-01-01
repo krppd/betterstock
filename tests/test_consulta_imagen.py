@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import pytest
+from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtWidgets import QApplication
-from PIL import Image
 
 from views import ventana_consulta
 from views.ventana_consulta import LADO_FOTO, VentanaConsulta
@@ -28,7 +28,9 @@ def test_la_foto_de_consulta_es_mas_grande(aplicacion) -> None:
 
 def test_la_foto_se_escala_al_nuevo_tamano(aplicacion, monkeypatch, tmp_path) -> None:
     ruta = tmp_path / "foto.png"
-    Image.new("RGB", (800, 400), "white").save(ruta)
+    imagen = QImage(800, 400, QImage.Format.Format_RGB32)
+    imagen.fill(QColor("white"))
+    assert imagen.save(str(ruta), "PNG")
     monkeypatch.setattr(ventana_consulta, "ruta_foto", lambda _codigo: str(ruta))
 
     ventana = VentanaConsulta(object())

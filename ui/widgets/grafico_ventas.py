@@ -1,14 +1,10 @@
 from __future__ import annotations
 
 import math
-import matplotlib
-matplotlib.use("QtAgg")
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from matplotlib.figure import Figure
-import matplotlib.ticker as ticker
 
-from PyQt6.QtGui import QResizeEvent
-from PyQt6.QtWidgets import QVBoxLayout, QWidget
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QFont, QPainter, QPen, QResizeEvent
+from PyQt6.QtWidgets import QWidget
 
 from ui.tema import color
 
@@ -45,8 +41,15 @@ class _ChartProxy:
         return self._titulo
 
 
+def _formatear_eje(valor: float) -> str:
+    if valor <= 0:
+        return "$0"
+    if valor >= 1000:
+        return "$" + f"{int(valor):,}".replace(",", ".")
+    return f"${int(valor)}"
+
+
 class GraficoVentas(QWidget):
-    """Gráfico de barras con Matplotlib."""
 
     def __init__(
         self,
@@ -61,20 +64,9 @@ class GraficoVentas(QWidget):
         self._variacion = variacion
         self._eje_x = _EjeXCategorias()
         self._paso = 1
-        self._bars: list = []
-
+        self._hover: int | None = None
         self.setMinimumHeight(150)
-
-        self._fig = Figure(facecolor=color("blanco"), edgecolor="none")
-        self._canvas = FigureCanvasQTAgg(self._fig)
-        self._ax = self._fig.add_subplot(111)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self._canvas)
-
-        self._canvas.mpl_connect("motion_notify_event", self._al_mover_mouse)
-
+        self.setMouseTracking(True)
         self.actualizar_puntos(puntos, variacion, titulo)
 
     def chart(self) -> _ChartProxy:
@@ -102,20 +94,11 @@ class GraficoVentas(QWidget):
         for indice, (etiqueta, _) in enumerate(self._puntos):
             self._eje_x.append(etiqueta if indice % self._paso == 0 else "")
 
-        if not self._puntos:
-            return
-
-        self._ax.set_xticks(range(0, len(self._puntos), self._paso))
-        self._ax.set_xticklabels(
-            [etiqueta for etiqueta in self._eje_x.categories() if etiqueta],
-            color=color("gris_medio"), fontsize=8)
-
     def resizeEvent(self, evento: QResizeEvent) -> None:
         super().resizeEvent(evento)
         if self._puntos and self._paso_etiquetas() != self._paso:
             self._aplicar_etiquetas()
-            if self.isVisible():
-                self._canvas.draw_idle()
+        self.update()
 
     def actualizar_puntos(
         self,
@@ -126,80 +109,146 @@ class GraficoVentas(QWidget):
         self._puntos = list(puntos)
         self._variacion = variacion
         self._titulo = titulo
-
-        self._ax.clear()
-        self._ax.set_facecolor(color("blanco"))
-        self._ax.set_title(self._titulo, fontsize=10, fontweight="bold",
-                           color=color("texto_oscuro"), pad=4)
-
-        self._ax.spines["top"].set_visible(False)
-        self._ax.spines["right"].set_visible(False)
-        self._ax.spines["left"].set_color(color("borde_suave"))
-        self._ax.spines["bottom"].set_color(color("borde_suave"))
-
-        self._ax.yaxis.grid(True, linestyle=":", alpha=0.8,
-                            color=color("borde_suave"), zorder=0)
-        self._ax.xaxis.grid(False)
-
-        x_indices = list(range(len(self._puntos)))
-        valores = [p[1] for p in self._puntos]
-        max_val = max(valores, default=0.0) * MARGEN_EJE_Y or 1.0
-
-        col_base = self._color(self._variacion)
-        col_vacio = COLOR_VACIO
-
-        alturas_reales = [v if v > 0 else 0.0 for v in valores]
-        alturas_vacias = [0.0 if v > 0 else max_val * PROPORCION_VACIO for v in valores]
-
-        bar_w = 0.58 if len(self._puntos) > 10 else 0.38
-        self._bars = list(self._ax.bar(x_indices, alturas_reales, width=bar_w, color=col_base, zorder=3))
-        self._ax.bar(x_indices, alturas_vacias, width=bar_w, color=col_vacio, zorder=3)
-
-        def formato_moneda(x, pos):
-            if x <= 0:
-                return "$0"
-            if x >= 1000:
-                val_str = f"{int(x):,}".replace(",", ".")
-                return f"${val_str}"
-            return f"${int(x)}"
-
-        self._ax.yaxis.set_major_formatter(ticker.FuncFormatter(formato_moneda))
-        self._ax.tick_params(axis="y", colors=color("gris_medio"), labelsize=8)
-        self._ax.tick_params(axis="x", colors=color("gris_medio"), labelsize=8, length=0)
-        self._ax.set_ylim(0, max_val)
-
-        self._annot = self._ax.annotate(
-            "",
-            xy=(0, 0),
-            xytext=(0, 8),
-            textcoords="offset points",
-            ha="center",
-            va="bottom",
-            bbox=dict(boxstyle="round,pad=0.4", fc=color("texto_oscuro"), ec="none", alpha=0.95),
-            fontsize=8,
-            fontweight="bold",
-            color=color("blanco"),
-            zorder=10,
-        )
-        self._annot.set_visible(False)
-
+        self._hover = None
         self._aplicar_etiquetas()
-        self._fig.subplots_adjust(left=0.08, right=0.98, top=0.80, bottom=0.18)
-        self._canvas.draw_idle()
+        self.update()
 
-    def _al_mover_mouse(self, event) -> None:
-        if event.inaxes == self._ax and self._bars:
-            for bar, (label, val) in zip(self._bars, self._puntos, strict=False):
-                cont, _ = bar.contains(event)
-                if cont:
-                    cx = bar.get_x() + bar.get_width() / 2.0
-                    cy = bar.get_height() if val > 0 else 0.05
-                    self._annot.xy = (cx, cy)
-                    val_str = f"{int(val):,}".replace(",", ".") if val >= 1000 else f"{int(val)}"
-                    self._annot.set_text(f"{label}: ${val_str}")
-                    self._annot.set_visible(True)
-                    self._canvas.draw_idle()
-                    return
-        if self._annot.get_visible():
-            self._annot.set_visible(False)
-            self._canvas.draw_idle()
+    def paintEvent(self, event) -> None:
+        pintor = QPainter(self)
+        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pintor.fillRect(self.rect(), QColor(color("blanco")))
+
+        ancho = float(self.width())
+        alto = float(self.height())
+        izquierda = 58.0
+        derecha = 14.0
+        arriba = 30.0
+        abajo = 30.0
+        ancho_util = max(10.0, ancho - izquierda - derecha)
+        alto_util = max(10.0, alto - arriba - abajo)
+
+        titulo = QFont()
+        titulo.setPointSize(10)
+        titulo.setBold(True)
+        pintor.setFont(titulo)
+        pintor.setPen(QColor(color("texto_oscuro")))
+        pintor.drawText(QRectF(0, 4, ancho, 22), Qt.AlignmentFlag.AlignCenter, self._titulo)
+
+        etiqueta = QFont()
+        etiqueta.setPointSize(8)
+        pintor.setFont(etiqueta)
+        max_val = max((valor for _, valor in self._puntos), default=0.0) * MARGEN_EJE_Y or 1.0
+
+        for paso in range(5):
+            fraccion = paso / 4.0
+            y = arriba + alto_util * (1.0 - fraccion)
+            pintor.setPen(QPen(QColor(color("borde_suave")), 1, Qt.PenStyle.DotLine))
+            pintor.drawLine(QPointF(izquierda, y), QPointF(izquierda + ancho_util, y))
+            pintor.setPen(QColor(color("gris_medio")))
+            pintor.drawText(
+                QRectF(0, y - 8, izquierda - 8, 16),
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                _formatear_eje(max_val * fraccion),
+            )
+
+        pintor.setPen(QPen(QColor(color("borde_suave")), 1))
+        pintor.drawLine(QPointF(izquierda, arriba), QPointF(izquierda, arriba + alto_util))
+        pintor.drawLine(
+            QPointF(izquierda, arriba + alto_util),
+            QPointF(izquierda + ancho_util, arriba + alto_util),
+        )
+
+        if not self._puntos:
+            pintor.end()
+            return
+
+        cantidad = len(self._puntos)
+        slot = ancho_util / cantidad
+        proporcion = 0.58 if cantidad > 10 else 0.38
+        ancho_barra = slot * proporcion
+        col_base = QColor(self._color(self._variacion))
+        col_vacio = QColor(COLOR_VACIO)
+
+        for indice, (_, valor) in enumerate(self._puntos):
+            centro = izquierda + (indice + 0.5) * slot
+            x = centro - ancho_barra / 2.0
+            if valor > 0:
+                alto_barra = valor / max_val * alto_util
+                color_barra = col_base
+            else:
+                alto_barra = PROPORCION_VACIO * alto_util
+                color_barra = col_vacio
+            pintor.setPen(QPen(Qt.PenStyle.NoPen))
+            pintor.setBrush(color_barra)
+            pintor.drawRoundedRect(
+                QRectF(x, arriba + alto_util - alto_barra, ancho_barra, alto_barra),
+                1.5, 1.5,
+            )
+
+        pintor.setFont(etiqueta)
+        pintor.setPen(QColor(color("gris_medio")))
+        for indice, (texto, _) in enumerate(self._puntos):
+            if indice % self._paso != 0:
+                continue
+            centro = izquierda + (indice + 0.5) * slot
+            pintor.drawText(
+                QRectF(centro - slot / 2.0, arriba + alto_util + 6, slot, 18),
+                Qt.AlignmentFlag.AlignCenter,
+                texto,
+            )
+
+        if self._hover is not None and 0 <= self._hover < cantidad:
+            texto, valor = self._puntos[self._hover]
+            if valor >= 1000:
+                importe = f"{int(valor):,}".replace(",", ".")
+            else:
+                importe = f"{int(valor)}"
+            leyenda = f"{texto}: ${importe}"
+            fuente_leyenda = QFont()
+            fuente_leyenda.setPointSize(8)
+            fuente_leyenda.setBold(True)
+            pintor.setFont(fuente_leyenda)
+            medidas = pintor.fontMetrics()
+            ancho_caja = float(medidas.horizontalAdvance(leyenda) + 12)
+            alto_caja = float(medidas.height() + 6)
+            centro = izquierda + (self._hover + 0.5) * slot
+            x_caja = min(max(centro - ancho_caja / 2.0, 2.0), max(2.0, ancho - ancho_caja - 2.0))
+            alto_barra = (
+                valor / max_val * alto_util if valor > 0 else PROPORCION_VACIO * alto_util
+            )
+            y_caja = max(2.0, arriba + alto_util - alto_barra - alto_caja - 6.0)
+            pintor.setPen(QPen(Qt.PenStyle.NoPen))
+            pintor.setBrush(QColor(color("texto_oscuro")))
+            pintor.drawRoundedRect(QRectF(x_caja, y_caja, ancho_caja, alto_caja), 4.0, 4.0)
+            pintor.setPen(QColor(color("blanco")))
+            pintor.drawText(
+                QRectF(x_caja, y_caja, ancho_caja, alto_caja),
+                Qt.AlignmentFlag.AlignCenter,
+                leyenda,
+            )
+
+        pintor.end()
+
+    def mouseMoveEvent(self, evento) -> None:
+        indice = None
+        if self._puntos:
+            izquierda = 58.0
+            derecha = 14.0
+            arriba = 30.0
+            abajo = 30.0
+            ancho_util = max(10.0, float(self.width()) - izquierda - derecha)
+            alto_util = max(10.0, float(self.height()) - arriba - abajo)
+            x = evento.position().x()
+            y = evento.position().y()
+            if izquierda <= x <= izquierda + ancho_util and arriba <= y <= arriba + alto_util:
+                slot = ancho_util / len(self._puntos)
+                indice = min(len(self._puntos) - 1, int((x - izquierda) / slot))
+        if indice != self._hover:
+            self._hover = indice
+            self.update()
+
+    def leaveEvent(self, evento) -> None:
+        super().leaveEvent(evento)
+        if self._hover is not None:
+            self._hover = None
+            self.update()
