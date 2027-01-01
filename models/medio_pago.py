@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from utils import nucleo
+
 METODO_EFECTIVO = "efectivo"
 METODO_DEBITO = "debito"
 METODO_CREDITO = "credito"
@@ -32,11 +34,11 @@ def nombre_de(codigo: str) -> str:
 
 
 def es_fiado(codigo: str) -> bool:
-    return (codigo or "").strip().casefold() == METODO_FIADO
+    return bool(nucleo.nativo.venta_es_fiado(codigo or ""))
 
 
 def es_efectivo(codigo: str) -> bool:
-    return codigo == METODO_EFECTIVO
+    return bool(nucleo.nativo.venta_es_efectivo(codigo or ""))
 
 
 def pedir_datos(codigo: str) -> tuple[str, bool]:

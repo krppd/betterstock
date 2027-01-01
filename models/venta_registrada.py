@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import json
-import math
-import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from functools import cached_property
@@ -10,7 +7,7 @@ from functools import cached_property
 from models import calculos_venta, medio_pago
 from models.entidad import Entidad
 from models.venta import Venta
-from utils.formato import cantidad_a_texto, diferencia as diferencia_montos
+from utils import nucleo
 from utils.formato import redondear_cantidad
 
 FORMATO_FECHA = "%d/%m/%Y"
@@ -18,8 +15,6 @@ FORMATO_FECHA = "%d/%m/%Y"
 PREFIJO_DETALLE_JSON = "J1:"
 SEPARADOR_FILA = "|"
 SEPARADOR_CAMPO = ";"
-FORMATO_PRECIO_LEGADO = re.compile(r"^\d+\.\d{2}$")
-CAMPOS_LEGADO = (4, 5, 6)
 PREFIJO_PAGOS_JSON = "P1:"
 
 
@@ -52,233 +47,52 @@ class PagoVenta:
     recibido: float = 0.0
 
     def __post_init__(self) -> None:
-        medio = str(self.medio).strip()
-        if not medio:
-            raise ValueError("El pago no tiene medio de pago.")
+        medio, importe, datos, recibido = nucleo.nativo.venta_pago_normalizar(
+            str(self.medio), float(self.importe), str(self.datos),
+            float(self.recibido or 0.0))
         object.__setattr__(self, "medio", medio)
-        importe = round(float(self.importe), 2)
-        if not math.isfinite(importe) or importe <= 0:
-            raise ValueError("El importe del pago debe ser mayor a 0.")
         object.__setattr__(self, "importe", importe)
-        if medio == medio_pago.METODO_EFECTIVO:
-            recibido = float(self.recibido or importe)
-            if not math.isfinite(recibido) or recibido < importe:
-                raise ValueError("El efectivo recibido es menor al importe aplicado.")
-        else:
-            recibido = importe
-        object.__setattr__(self, "recibido", round(recibido, 2))
-        object.__setattr__(self, "datos", str(self.datos).strip())
+        object.__setattr__(self, "datos", datos)
+        object.__setattr__(self, "recibido", recibido)
 
     @property
     def vuelto(self) -> float:
-        return round(float(diferencia_montos(self.recibido, self.importe)), 2)
+        return float(nucleo.nativo.venta_pago_vuelto(
+            self.recibido, self.importe))
 
 
 def requiere_cuenta(medio: str, pagos: tuple[PagoVenta, ...]) -> bool:
-    return medio_pago.es_fiado(medio) or any(medio_pago.es_fiado(pago.medio) for pago in pagos)
+    return bool(nucleo.nativo.venta_requiere_cuenta(
+        medio, [pago.medio for pago in pagos]))
 
 
 def _serializar_pagos(pagos: tuple[PagoVenta, ...]) -> str:
     if not pagos:
         return ""
-    datos = [
-        {
-            "medio": pago.medio,
-            "importe": pago.importe,
-            "datos": pago.datos,
-            "recibido": pago.recibido,
-        }
+    return nucleo.nativo.venta_pagos_serializar([
+        (pago.medio, pago.importe, pago.datos, pago.recibido)
         for pago in pagos
-    ]
-    return PREFIJO_PAGOS_JSON + json.dumps(
-        datos, ensure_ascii=False, separators=(",", ":")
-    )
+    ])
 
 
 def leer_pagos(texto: str) -> tuple[PagoVenta, ...]:
     if not texto:
         return ()
-    if not texto.startswith(PREFIJO_PAGOS_JSON):
-        raise ValueError(f"Pagos con formato inválido: {texto!r}")
-    try:
-        datos = json.loads(texto[len(PREFIJO_PAGOS_JSON):])
-    except json.JSONDecodeError as error:
-        raise ValueError(f"Pagos con JSON inválido: {error}") from error
-    if not isinstance(datos, list):
-        raise ValueError("Pagos con JSON inválido: no es una lista de pagos.")
-    try:
-        return tuple(
-            PagoVenta(
-                medio=str(item.get("medio") or ""),
-                importe=item.get("importe") or 0.0,
-                datos=str(item.get("datos") or ""),
-                recibido=item.get("recibido") or 0.0,
-            )
-            for item in datos
-        )
-    except (AttributeError, TypeError, ValueError) as error:
-        raise ValueError(f"Pagos con JSON inválido: {error}") from error
-
-
-def _numero(valor, defecto: float) -> float:
-    if valor is None:
-        return defecto
-    try:
-        return float(valor)
-    except (TypeError, ValueError) as error:
-        raise ValueError(f"Detalle de venta con número inválido: {valor!r}") from error
-
-
-def _cantidad_legada(texto: str) -> float | None:
-    try:
-        return redondear_cantidad(float(str(texto).strip().replace(",", ".")))
-    except (TypeError, ValueError):
-        return None
-
-
-def _cantidad(valor, defecto: float = 0.0) -> float:
-    if valor is None:
-        return defecto
-    if isinstance(valor, bool):
-        raise ValueError(f"Detalle de venta con cantidad inválida: {valor!r}")
-    try:
-        cantidad = float(str(valor).strip().replace(",", "."))
-    except (TypeError, ValueError) as error:
-        raise ValueError(f"Detalle de venta con cantidad inválida: {valor!r}") from error
-    return cantidad
+    return tuple(PagoVenta(*pago) for pago in
+                 nucleo.nativo.venta_pagos_parsear(texto))
 
 
 def _serializar_detalle(renglones) -> str:
-    datos = [
-        {
-            "codigo": renglon.codigo,
-            "nombre": renglon.nombre,
-            "cantidad": cantidad_a_texto(renglon.cantidad),
-            "precio_unitario": renglon.precio_unitario,
-            "alicuota_iva": renglon.alicuota_iva,
-            "descuento": renglon.descuento,
-        }
+    return nucleo.nativo.venta_detalle_serializar([
+        (renglon.codigo, renglon.nombre, renglon.cantidad,
+         renglon.precio_unitario, renglon.alicuota_iva, renglon.descuento)
         for renglon in renglones
-    ]
-    return PREFIJO_DETALLE_JSON + json.dumps(
-        datos, ensure_ascii=False, separators=(",", ":")
-    )
-
-
-def _leer_detalle_json(texto: str) -> list[RenglonVenta]:
-    try:
-        datos = json.loads(texto[len(PREFIJO_DETALLE_JSON):])
-    except json.JSONDecodeError as error:
-        raise ValueError(f"Detalle de venta con JSON inválido: {error}") from error
-    if not isinstance(datos, list):
-        raise ValueError("Detalle de venta con JSON inválido: no es una lista de renglones.")
-    renglones: list[RenglonVenta] = []
-    for item in datos:
-        if not isinstance(item, dict):
-            raise ValueError("Detalle de venta con JSON inválido: renglón ilegible.")
-        renglones.append(
-            RenglonVenta(
-                codigo=str(item.get("codigo") or ""),
-                nombre=str(item.get("nombre") or ""),
-                cantidad=_cantidad(item.get("cantidad"), 0.0),
-                precio_unitario=_numero(item.get("precio_unitario"), 0.0),
-                alicuota_iva=_numero(item.get("alicuota_iva"), 21.0),
-                descuento=_numero(item.get("descuento"), 0.0),
-            )
-        )
-    return renglones
-
-
-def _interpretar_legado(campos: list[str], exigir_precio: bool):
-    total = len(campos)
-    for canonico in range(min(max(CAMPOS_LEGADO), total), min(CAMPOS_LEGADO) - 1, -1):
-        fin_nombre = total - canonico + 2
-        if fin_nombre < 2 or fin_nombre + 1 >= total:
-            continue
-        try:
-            cantidad = _cantidad_legada(campos[fin_nombre])
-        except ValueError:
-            continue
-        if cantidad is None:
-            continue
-        texto_precio = campos[fin_nombre + 1]
-        if exigir_precio and not FORMATO_PRECIO_LEGADO.match(texto_precio):
-            continue
-        try:
-            precio = float(texto_precio)
-        except ValueError:
-            continue
-        alicuota = 21.0
-        descuento = 0.0
-        if canonico >= 5:
-            if fin_nombre + 2 >= total:
-                continue
-            try:
-                alicuota = float(campos[fin_nombre + 2])
-            except ValueError:
-                continue
-        if canonico >= 6:
-            if fin_nombre + 3 >= total:
-                continue
-            try:
-                descuento = float(campos[fin_nombre + 3])
-            except ValueError:
-                continue
-        nombre = SEPARADOR_CAMPO.join(campos[1:fin_nombre])
-        return RenglonVenta(
-            codigo=campos[0],
-            nombre=nombre,
-            cantidad=cantidad,
-            precio_unitario=precio,
-            alicuota_iva=alicuota,
-            descuento=descuento,
-        )
-    return None
-
-
-def _leer_renglon_legado(texto: str) -> RenglonVenta:
-    campos = texto.split(SEPARADOR_CAMPO)
-    if len(campos) < 4:
-        raise ValueError(f"Detalle de venta inválido: {texto!r}")
-    for exigir_precio in (True, False):
-        renglon = _interpretar_legado(campos, exigir_precio)
-        if renglon is not None:
-            return renglon
-    raise ValueError(f"Detalle de venta inválido: {texto!r}")
-
-
-def _leer_detalle_legado(texto: str) -> list[RenglonVenta]:
-    partes = [parte for parte in texto.split(SEPARADOR_FILA) if parte.strip()]
-    renglones: list[RenglonVenta] = []
-    indice = 0
-    while indice < len(partes):
-        renglon = None
-        for alcance in range(0, 4):
-            if indice + alcance >= len(partes):
-                break
-            unido = SEPARADOR_FILA.join(partes[indice:indice + alcance + 1])
-            try:
-                renglon = _leer_renglon_legado(unido)
-            except ValueError:
-                continue
-            indice += alcance + 1
-            break
-        if renglon is None:
-            raise ValueError(f"Detalle de venta inválido: {partes[indice]!r}")
-        renglones.append(renglon)
-    return renglones
+    ])
 
 
 def leer_detalle(texto: str) -> list[RenglonVenta]:
-    if texto.startswith(PREFIJO_DETALLE_JSON):
-        try:
-            return _leer_detalle_json(texto)
-        except ValueError as error_json:
-            try:
-                return _leer_detalle_legado(texto)
-            except ValueError:
-                raise error_json from None
-    return _leer_detalle_legado(texto)
+    return [RenglonVenta(*renglon) for renglon in
+            nucleo.nativo.venta_detalle_parsear(texto)]
 
 
 class VentaRegistrada(Entidad):
@@ -315,21 +129,21 @@ class VentaRegistrada(Entidad):
             self._pagos = tuple(pagos)
             self._aplicar_pagos()
         elif medio_pago:
-            self._pagos = (PagoVenta(
-                medio_pago, total, datos_pago, monto_recibido or total),)
+            datos = nucleo.nativo.venta_pago_unico(
+                medio_pago, total, datos_pago, monto_recibido)
+            self._pagos = (PagoVenta(*datos),)
 
     def _aplicar_pagos(self) -> None:
         if not self._pagos:
             return
-        medios = {pago.medio for pago in self._pagos}
-        self._medio_pago = (next(iter(medios)) if len(medios) == 1
-                            else medio_pago.METODO_MIXTO)
-        self._datos_pago = " + ".join(
-            pago.datos for pago in self._pagos if pago.datos)
-        efectivo = [
-            pago for pago in self._pagos if pago.medio == medio_pago.METODO_EFECTIVO
-        ]
-        self._monto_recibido, self._vuelto = calculos_venta.efectivo(efectivo)
+        medio, datos, recibido, vuelto = nucleo.nativo.venta_pagos_resumen([
+            (pago.medio, pago.importe, pago.datos, pago.recibido)
+            for pago in self._pagos
+        ])
+        self._medio_pago = medio
+        self._datos_pago = datos
+        self._monto_recibido = recibido
+        self._vuelto = vuelto
 
     @property
     def pagos(self) -> tuple[PagoVenta, ...]:
@@ -404,10 +218,11 @@ class VentaRegistrada(Entidad):
                        usuario=usuario, cliente=cliente, pagos=tuple(pagos))
         if not monto_recibido:
             monto_recibido = total
+        vuelto = float(nucleo.nativo.venta_pago_vuelto(monto_recibido, total))
         return cls(fecha, momento.strftime("%H:%M:%S"), total, detalle,
                    descuento_global=venta.descuento_global, recargo=venta.recargo,
                    monto_recibido=monto_recibido,
-                   vuelto=float(diferencia_montos(monto_recibido, total)),
+                   vuelto=vuelto,
                    medio_pago=medio_pago, datos_pago=datos_pago, usuario=usuario,
                    cliente=cliente)
 
@@ -427,9 +242,19 @@ class VentaRegistrada(Entidad):
     def detalle(self) -> list[RenglonVenta]:
         return list(self._detalle)
 
+    @cached_property
+    def _resumen_detalle(self) -> dict:
+        renglones = [
+            (r.codigo, r.nombre, r.cantidad, r.precio_unitario,
+             r.alicuota_iva, r.descuento)
+            for r in self._detalle
+        ]
+        return dict(nucleo.nativo.venta_registrada_resumen(
+            renglones, self._descuento_global, self._recargo, self._total))
+
     @property
     def unidades(self) -> float:
-        return redondear_cantidad(sum(renglon.cantidad for renglon in self._detalle))
+        return self._resumen_detalle["unidades"]
 
     @property
     def descuento_global(self) -> float:
@@ -439,42 +264,33 @@ class VentaRegistrada(Entidad):
     def recargo(self) -> float:
         return self._recargo
 
-    @cached_property
-    def _totales_detalle(self) -> calculos_venta.TotalesVenta:
-        return calculos_venta.totales(self._detalle, self._descuento_global, self._recargo)
-
     @property
     def subtotal_detalle(self) -> float:
-        return self._totales_detalle.subtotal
+        return self._resumen_detalle["subtotal_detalle"]
 
-    @cached_property
+    @property
     def iva_detalle(self) -> float:
-        return sum(renglon.iva for renglon in self._detalle)
+        return self._resumen_detalle["iva_detalle"]
 
     @property
     def monto_descuento_global(self) -> float:
-        return self._totales_detalle.descuento
+        return self._resumen_detalle["monto_descuento_global"]
 
     @property
     def monto_recargo(self) -> float:
-        return self._totales_detalle.recargo
+        return self._resumen_detalle["monto_recargo"]
 
     @property
     def alicuota_promedio(self) -> float:
-        base = self.subtotal_detalle - self.iva_detalle
-        if base <= 0:
-            return 0.0
-        return self.iva_detalle / base * 100
+        return self._resumen_detalle["alicuota_promedio"]
 
     @property
     def factor_total(self) -> float:
-        if self.subtotal_detalle <= 0:
-            return 1.0
-        return self.total / self.subtotal_detalle
+        return self._resumen_detalle["factor_total"]
 
     @property
     def iva_total(self) -> float:
-        return self.iva_detalle * self.factor_total
+        return self._resumen_detalle["iva_total"]
 
     @property
     def identificador(self) -> str:

@@ -318,3 +318,13 @@ pub fn venta_validar_agregado(
     }
     Ok(cantidad)
 }
+
+#[pyfunction]
+pub fn venta_es_fiado(medio: &str) -> bool {
+    crate::venta_dominio::es_fiado(medio)
+}
+
+#[pyfunction]
+pub fn venta_es_efectivo(medio: &str) -> bool {
+    medio == "efectivo"
+}

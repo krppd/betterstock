@@ -19,6 +19,8 @@ mod recuento;
 mod schema;
 mod stock;
 mod usuario_db;
+mod venta_dominio;
+mod venta_modelo;
 mod ventas;
 
 #[pymodule]
@@ -82,11 +84,23 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m
     )?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_validar_agregado, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_es_fiado, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_es_efectivo, m)?)?;
     m.add_function(wrap_pyfunction!(estadisticas::estadisticas_calcular, m)?)?;
     m.add_function(wrap_pyfunction!(devoluciones::devolucion_registrar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimientos_aplicar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimiento_registrar, m)?)?;
     m.add_function(wrap_pyfunction!(prefs::preferencias_parsear, m)?)?;
     m.add_function(wrap_pyfunction!(prefs::preferencias_serializar, m)?)?;
+    m.add_function(wrap_pyfunction!(venta_modelo::venta_detalle_parsear, m)?)?;
+    m.add_function(wrap_pyfunction!(venta_modelo::venta_detalle_serializar, m)?)?;
+    m.add_function(wrap_pyfunction!(venta_modelo::venta_pagos_parsear, m)?)?;
+    m.add_function(wrap_pyfunction!(venta_modelo::venta_pagos_serializar, m)?)?;
+    m.add_function(wrap_pyfunction!(venta_modelo::venta_pago_normalizar, m)?)?;
+    m.add_function(wrap_pyfunction!(venta_modelo::venta_pago_vuelto, m)?)?;
+    m.add_function(wrap_pyfunction!(venta_modelo::venta_registrada_resumen, m)?)?;
+    m.add_function(wrap_pyfunction!(venta_modelo::venta_pagos_resumen, m)?)?;
+    m.add_function(wrap_pyfunction!(venta_modelo::venta_requiere_cuenta, m)?)?;
+    m.add_function(wrap_pyfunction!(venta_modelo::venta_pago_unico, m)?)?;
     Ok(())
 }
