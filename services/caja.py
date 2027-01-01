@@ -5,7 +5,9 @@ from typing import TYPE_CHECKING
 
 from models.caja_movimiento import CajaMovimiento
 from repositories.caja_movimiento_repositorio import CajaMovimientoRepositorio
+from repositories.sqlite import ruta_db
 from services.excepciones import ErrorValidacion
+from utils import nucleo
 
 if TYPE_CHECKING:
     from models.turno import IntervaloTurno, Turno
@@ -48,8 +50,7 @@ class ServicioCaja:
         return self.listar_intervalo(turno.intervalo(datetime.now()))
 
     def listar_intervalo(self, intervalo: IntervaloTurno) -> list[CajaMovimiento]:
-        filas = self._repositorio.listar_rango(intervalo.inicio[0], intervalo.fin[0])
-        return [m for m in filas if intervalo.contiene(m.fecha, m.hora)]
+        return self._repositorio.listar_intervalo(intervalo)
 
     def registrar(
         self,
@@ -64,23 +65,31 @@ class ServicioCaja:
     ) -> CajaMovimiento:
         dia_registro = fecha if fecha is not None else date.today()
         hora_registro = hora if hora is not None else datetime.now().strftime("%H:%M:%S")
-
-        if self._cierres is not None and self._cierres.ya_cerrado(dia_registro):
-            raise ErrorCaja("No se pueden registrar movimientos: el día está cerrado.")
-
-        if turno is not None and turno.cerrado:
-            raise ErrorCaja("No se pueden registrar movimientos: el turno está cerrado.")
-
-        movimiento = CajaMovimiento(
+        try:
+            datos = nucleo.nativo.caja_registrar(
+                str(ruta_db(self._repositorio.ruta_archivo)),
+                {
+                    "fecha_iso": dia_registro.isoformat(),
+                    "hora": hora_registro,
+                    "tipo": tipo,
+                    "concepto": concepto,
+                    "importe": importe,
+                    "categoria": categoria,
+                    "usuario": usuario,
+                    "turno_cerrado": turno is not None and turno.cerrado,
+                })
+        except ErrorValidacion as error:
+            raise ErrorCaja(str(error)) from error
+        return CajaMovimiento(
             fecha=dia_registro,
-            hora=hora_registro,
-            tipo=tipo,
-            concepto=concepto,
-            importe=importe,
-            categoria=categoria,
-            usuario=usuario,
+            hora=datos["hora"],
+            tipo=datos["tipo"],
+            concepto=datos["concepto"],
+            importe=datos["importe"],
+            categoria=datos["categoria"],
+            usuario=datos["usuario"],
+            id_movimiento=datos["id_movimiento"],
         )
-        return self._repositorio.agregar(movimiento)
 
     def anular(
         self,
@@ -90,47 +99,35 @@ class ServicioCaja:
         anulado_por: str = "",
         turno: Turno | None = None,
     ) -> CajaMovimiento:
-        movimiento = self._repositorio.obtener(id_movimiento)
-        if movimiento is None:
-            raise ErrorCaja("Movimiento de caja no encontrado.")
-        if movimiento.anulado:
-            raise ErrorCaja("El movimiento ya está anulado.")
-
-        if self._cierres is not None and self._cierres.ya_cerrado(movimiento.fecha):
-            raise ErrorCaja("No se puede anular: el día está cerrado.")
-
-        if turno is not None and turno.cerrado:
-            raise ErrorCaja("No se puede anular: el turno está cerrado.")
-
-        if self._turnos is not None:
-            punto = (movimiento.fecha, movimiento.hora)
-            for t in self._turnos.historial(limite=None):
-                if t.cerrado and t.fecha_cierre is not None:
-                    inicio = (t.fecha_apertura, t.hora_apertura)
-                    fin = (t.fecha_cierre, t.hora_cierre)
-                    if inicio <= punto < fin:
-                        raise ErrorCaja("No se puede anular: el turno está cerrado.")
-
-        motivo_limpio = (motivo or "").strip()
-        if not motivo_limpio:
-            raise ErrorCaja("Escribí el motivo de la anulación.")
-
-        supervisor = anulado_por.strip()
-        if self._codigos is not None:
-            encontrado = self._codigos.buscar_activo_por_codigo((codigo or "").strip())
-            if encontrado is None:
-                raise ErrorCaja("El código no es válido.")
-            supervisor = encontrado.etiqueta or supervisor
-        elif self._gestor_anulaciones is not None:
-            if not self._gestor_anulaciones.codigo_valido(codigo):
-                raise ErrorCaja("El código no es válido.")
-        else:
-            if not (codigo or "").strip():
-                raise ErrorCaja("El código no es válido.")
-
-        movimiento.anular(supervisor or "supervisor", motivo_limpio)
-        self._repositorio.actualizar(movimiento)
-        return movimiento
+        validar_codigo = self._codigos is not None or self._gestor_anulaciones is not None
+        revisar_turnos = self._turnos is not None
+        try:
+            datos = nucleo.nativo.caja_anular(
+                str(ruta_db(self._repositorio.ruta_archivo)),
+                {
+                    "id_movimiento": int(id_movimiento),
+                    "codigo": codigo or "",
+                    "motivo": motivo or "",
+                    "anulado_por": anulado_por or "",
+                    "turno_cerrado": turno is not None and turno.cerrado,
+                    "validar_codigo": validar_codigo,
+                    "revisar_turnos": revisar_turnos,
+                })
+        except ErrorValidacion as error:
+            raise ErrorCaja(str(error)) from error
+        return CajaMovimiento(
+            fecha=date.fromisoformat(datos["fecha"]),
+            hora=datos["hora"],
+            tipo=datos["tipo"],
+            concepto=datos["concepto"],
+            importe=datos["importe"],
+            categoria=datos["categoria"],
+            usuario=datos["usuario"],
+            anulado=True,
+            anulado_por=datos["anulado_por"],
+            motivo_anulacion=datos["motivo_anulacion"],
+            id_movimiento=datos["id_movimiento"],
+        )
 
     def eliminar(self, id_movimiento: int) -> None:
         raise ErrorCaja("No se pueden borrar movimientos de caja.")
