@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import json
 import math
 import os
 from pathlib import Path
 
 from config import DATA_DIR
+from utils import nucleo
 
 ARCHIVO_PREFERENCIAS: Path = DATA_DIR / "preferencias.json"
 CLAVE_MODO_TACTIL = "modo_tactil"
@@ -42,10 +42,10 @@ def _ruta(ruta: Path | None = None) -> Path:
 
 def leer(ruta: Path | None = None) -> dict:
     try:
-        datos = json.loads(_ruta(ruta).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        texto = _ruta(ruta).read_text(encoding="utf-8")
+    except OSError:
         return {}
-    return datos if isinstance(datos, dict) else {}
+    return dict(nucleo.nativo.preferencias_parsear(texto))
 
 
 def guardar(datos: dict, ruta: Path | None = None) -> bool:
@@ -53,9 +53,8 @@ def guardar(datos: dict, ruta: Path | None = None) -> bool:
     temporal = destino.with_name(destino.name + ".tmp")
     try:
         destino.parent.mkdir(parents=True, exist_ok=True)
-        temporal.write_text(
-            json.dumps(datos, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8")
+        texto = nucleo.nativo.preferencias_serializar(datos)
+        temporal.write_text(texto, encoding="utf-8")
         os.replace(temporal, destino)
     except OSError:
         try:

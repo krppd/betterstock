@@ -12,6 +12,7 @@ mod errores;
 mod estadisticas;
 mod fecha;
 mod identificador;
+mod prefs;
 mod recuento;
 mod schema;
 mod stock;
@@ -50,5 +51,7 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(devoluciones::devolucion_registrar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimientos_aplicar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimiento_registrar, m)?)?;
+    m.add_function(wrap_pyfunction!(prefs::preferencias_parsear, m)?)?;
+    m.add_function(wrap_pyfunction!(prefs::preferencias_serializar, m)?)?;
     Ok(())
 }

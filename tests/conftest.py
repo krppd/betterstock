@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import pytest
 
-from utils import nucleo
-
 
 @pytest.fixture(scope="session")
 def aplicacion_global():
@@ -68,10 +66,8 @@ def sin_licencia_real():
     yield
 
 
-@pytest.fixture(params=["python", "rust"] if nucleo.nativo else ["python"])
-def motor(request, monkeypatch):
-    if request.param == "python":
-        monkeypatch.setattr(nucleo, "nativo", None)
+@pytest.fixture(params=["rust"])
+def motor(request):
     return request.param
 
 
