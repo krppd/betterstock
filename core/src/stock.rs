@@ -35,17 +35,21 @@ fn tipo_desconocido(tipo: &str) -> Error {
     ))
 }
 
-pub fn stock_fila_sqlite(valor: ValueRef<'_>) -> f64 {
-    let numero = match valor {
-        ValueRef::Null | ValueRef::Blob(_) => 0.0,
-        ValueRef::Text(bytes) => {
-            let texto = std::str::from_utf8(bytes).unwrap_or("");
-            decimal::parse_f64(texto.trim(), false).unwrap_or(0.0)
-        }
+fn saldo_fila(valor: ValueRef<'_>) -> f64 {
+    match valor {
+        ValueRef::Null => 0.0,
+        ValueRef::Blob(_) => f64::NAN,
+        ValueRef::Text(bytes) => std::str::from_utf8(bytes)
+            .ok()
+            .and_then(|texto| decimal::parse_f64(texto.trim(), false))
+            .unwrap_or(f64::NAN),
         ValueRef::Integer(valor) => valor as f64,
         ValueRef::Real(valor) => valor,
-    };
-    cantidades::redondear_valor(numero.max(0.0))
+    }
+}
+
+pub fn stock_fila_sqlite(valor: ValueRef<'_>) -> f64 {
+    cantidades::redondear_valor(saldo_fila(valor).max(0.0))
 }
 
 fn validar_saldo(saldo: f64) -> Result<f64, Error> {
@@ -78,18 +82,22 @@ fn saldo_movimiento(
                 .query_row(
                     "SELECT stock_actual FROM productos WHERE codigo = ?",
                     [codigo],
-                    |fila| Ok(stock_fila_sqlite(fila.get_ref(0)?)),
+                    |fila| Ok(saldo_fila(fila.get_ref(0)?)),
                 )
                 .optional()
                 .map_err(|_| Error::Negocio("No se pudo leer el stock del producto.".to_string()))?
                 .ok_or_else(|| Error::ProductoNoEncontrado(codigo.to_string()))?;
             if tipo == "Salida" {
+                let actual = cantidades::redondear_valor(
+                    validar_saldo(actual).map_err(|_| Error::LimiteStock)?,
+                );
                 if cantidad > actual {
                     return Err(Error::LimiteStock);
                 }
                 let resto = cantidades::redondear_valor(actual - cantidad);
                 if resto > 0.0 { Ok(resto) } else { Ok(0.0) }
             } else {
+                let actual = cantidades::redondear_valor(validar_saldo(actual)?);
                 Ok(cantidades::redondear_valor(actual + cantidad))
             }
         }

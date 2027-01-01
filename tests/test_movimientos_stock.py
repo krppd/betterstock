@@ -313,6 +313,20 @@ def test_un_ajuste_invalido_no_pone_el_stock_en_cero(tmp_path, cantidad):
     assert avisos == []
 
 
+@pytest.mark.parametrize("saldo", ["ilegible", b"\xff", -5, 1e30, float("inf")])
+def test_una_entrada_no_pisa_el_saldo_ilegible_ni_confirma_el_lote(tmp_path, saldo):
+    base, stock, _ = _armar(tmp_path)
+    for codigo in ("A", "B"):
+        stock.guardar_producto(Producto(codigo, codigo, precio_venta=10, stock_actual=5))
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute("UPDATE productos SET stock_actual = ? WHERE codigo = 'B'", (saldo,))
+    with pytest.raises(ErrorValidacion, match="stock"):
+        stock.aplicar_movimientos_venta("Entrada", [("A", 1), ("B", 1)], DIA, "Reintegro")
+    assert _movimientos(base) == []
+    with closing(sqlite3.connect(base)) as db:
+        assert db.execute("SELECT stock_actual FROM productos ORDER BY codigo").fetchall() == [(5,), (saldo,)]
+
+
 def test_un_error_de_lectura_no_permite_anular_como_si_faltara_el_producto(tmp_path):
     base, stock, ventas = _armar(tmp_path)
     stock.guardar_producto(Producto("A", "Agua", precio_venta=10, stock_actual=5))
