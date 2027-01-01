@@ -86,7 +86,7 @@ fn normalizar(
         Some(valor) => a_float(py, &valor)?,
         None => *precios.get(&codigo).unwrap_or(&0.0),
     };
-    let subtotal = redondear(py, cantidad * precio, 2)?;
+    let subtotal = redondear(cantidad * precio, 2);
     if !cantidad.is_finite() || !precio.is_finite() || !subtotal.is_finite() {
         return Err(error_validacion(
             py,
@@ -166,7 +166,7 @@ pub fn devolucion_registrar(
         if let std::collections::hash_map::Entry::Vacant(entrada) = precios.entry(codigo) {
             let precio = if cantidad != 0.0 {
                 let subtotal: f64 = renglon.getattr("subtotal")?.extract()?;
-                redondear(py, subtotal / cantidad, 2)?
+                redondear(subtotal / cantidad, 2)
             } else {
                 renglon.getattr("precio_unitario")?.extract()?
             };
@@ -201,10 +201,9 @@ pub fn devolucion_registrar(
         let (codigo, cantidad, precio, subtotal) =
             normalizar(py, &item, &vendidos, &precios, &identificador_texto)?;
         let disponible = redondear(
-            py,
             *vendidos.get(&codigo).unwrap_or(&0.0) - *devueltos.get(&codigo).unwrap_or(&0.0),
             4,
-        )?;
+        );
         if cantidad > disponible {
             return Err(error_validacion(
                 py,
@@ -221,7 +220,7 @@ pub fn devolucion_registrar(
     for (_, _, _, subtotal) in &procesados {
         suma += *subtotal;
     }
-    let total_devolucion = redondear(py, suma, 2)?;
+    let total_devolucion = redondear(suma, 2);
 
     let cursor = conexion.call_method1(
         "execute",

@@ -1,25 +1,23 @@
-use crate::dinero::{Suma, centavos, redondear};
-use pyo3::exceptions::PyZeroDivisionError;
+use crate::dinero::{Suma, centavos, desde_centavos, redondear};
+use crate::errores::Error;
 use pyo3::prelude::*;
 
-#[pyfunction]
 pub fn venta_subtotal(precio: f64, cantidad: f64, descuento: f64) -> f64 {
     precio * cantidad * (1.0 - descuento / 100.0)
 }
 
-#[pyfunction]
-pub fn venta_iva_incluido(subtotal: f64, alicuota: f64) -> PyResult<f64> {
+pub fn venta_iva_incluido(subtotal: f64, alicuota: f64) -> Result<f64, Error> {
     if alicuota == 0.0 {
         return Ok(0.0);
     }
     let divisor = 1.0 + alicuota / 100.0;
     if divisor == 0.0 {
-        return Err(PyZeroDivisionError::new_err("float division by zero"));
+        return Err(Error::ZeroDivision("float division by zero".to_string()));
     }
     Ok(subtotal - subtotal / divisor)
 }
 
-fn importes(
+pub fn importes(
     renglones: Vec<(f64, f64, f64)>,
     descuento_global: f64,
     recargo: f64,
@@ -34,42 +32,62 @@ fn importes(
     (subtotal, descuento, adicional)
 }
 
-#[pyfunction]
-pub fn venta_totales(
-    py: Python<'_>,
+pub fn totales(
     renglones: Vec<(f64, f64, f64)>,
     descuento_global: f64,
     recargo: f64,
-) -> PyResult<(f64, f64, f64, f64)> {
+) -> (f64, f64, f64, f64) {
     let (subtotal, descuento, adicional) = importes(renglones, descuento_global, recargo);
-    let total = redondear(py, subtotal - descuento + adicional, 2)?;
-    Ok((subtotal, descuento, adicional, total))
+    let total = redondear(subtotal - descuento + adicional, 2);
+    (subtotal, descuento, adicional, total)
 }
 
-#[pyfunction]
-pub fn venta_validar_pagos(py: Python<'_>, pagos: Vec<f64>, total: f64) -> PyResult<(f64, bool)> {
-    let suma = redondear(py, pagos.into_iter().sum::<Suma>().total(), 2)?;
-    Ok((suma, redondear(py, (suma - total).abs(), 2)? <= 0.01))
+pub fn validar_pagos(pagos: Vec<f64>, total: f64) -> (f64, bool) {
+    let suma = redondear(pagos.into_iter().sum::<Suma>().total(), 2);
+    (suma, redondear((suma - total).abs(), 2) <= 0.01)
 }
 
-#[pyfunction]
-pub fn venta_efectivo(py: Python<'_>, pagos: Vec<(f64, f64)>) -> PyResult<(f64, f64)> {
+pub fn efectivo(pagos: Vec<(f64, f64)>) -> (f64, f64) {
     let mut recibido = Suma::default();
     let mut vuelto = Suma::default();
     for (entregado, aplicado) in pagos {
         recibido.agregar(entregado);
         if entregado != aplicado {
-            let diferencia = centavos(py, entregado)? - centavos(py, aplicado)?;
-            let importe = diferencia
-                .into_pyobject(py)?
-                .call_method1("__truediv__", (100,))?;
-            vuelto.agregar(redondear(py, importe.extract()?, 2)?);
+            let diferencia = centavos(entregado) - centavos(aplicado);
+            let importe = desde_centavos(diferencia);
+            vuelto.agregar(redondear(importe, 2));
         }
     }
-    Ok((
-        redondear(py, recibido.total(), 2)?,
-        redondear(py, vuelto.total(), 2)?,
-    ))
+    (redondear(recibido.total(), 2), redondear(vuelto.total(), 2))
+}
+
+#[pyfunction(name = "venta_subtotal")]
+pub fn venta_subtotal_py(precio: f64, cantidad: f64, descuento: f64) -> f64 {
+    venta_subtotal(precio, cantidad, descuento)
+}
+
+#[pyfunction(name = "venta_iva_incluido")]
+pub fn venta_iva_incluido_py(py: Python<'_>, subtotal: f64, alicuota: f64) -> PyResult<f64> {
+    venta_iva_incluido(subtotal, alicuota).map_err(|error| error.a_pyerr(py))
+}
+
+#[pyfunction(name = "venta_totales")]
+pub fn venta_totales_py(
+    renglones: Vec<(f64, f64, f64)>,
+    descuento_global: f64,
+    recargo: f64,
+) -> (f64, f64, f64, f64) {
+    totales(renglones, descuento_global, recargo)
+}
+
+#[pyfunction(name = "venta_validar_pagos")]
+pub fn venta_validar_pagos_py(pagos: Vec<f64>, total: f64) -> (f64, bool) {
+    validar_pagos(pagos, total)
+}
+
+#[pyfunction(name = "venta_efectivo")]
+pub fn venta_efectivo_py(pagos: Vec<(f64, f64)>) -> (f64, f64) {
+    efectivo(pagos)
 }
 
 #[cfg(test)]
@@ -88,5 +106,22 @@ mod tests {
         assert_eq!(venta_subtotal(0.01, 0.5, 0.0), 0.005);
         assert_eq!(venta_iva_incluido(121.0, 21.0).unwrap(), 21.0);
         assert_eq!(venta_iva_incluido(123.45, 0.0).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn redondea_totales_y_pagos() {
+        assert_eq!(
+            totales(vec![(200.0, 0.375, 12.75), (0.01, 0.5, 0.0)], 13.0, 8.5).3,
+            61.77
+        );
+        assert_eq!(
+            validar_pagos(vec![0.01, 189.61, 10.38], 199.99),
+            (200.0, true)
+        );
+        assert_eq!(
+            validar_pagos(vec![0.01, 189.61, 10.38], 200.02),
+            (200.0, false)
+        );
+        assert_eq!(efectivo(vec![(1.0, 0.01), (200.0, 189.61)]), (201.0, 11.38));
     }
 }

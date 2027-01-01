@@ -62,11 +62,11 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(usuario_db::usuario_normalizar_permiso, m)?)?;
     m.add_function(wrap_pyfunction!(backup_db::backup_generar, m)?)?;
     m.add_function(wrap_pyfunction!(backup_db::backup_validar, m)?)?;
-    m.add_function(wrap_pyfunction!(ventas::venta_subtotal, m)?)?;
-    m.add_function(wrap_pyfunction!(ventas::venta_iva_incluido, m)?)?;
-    m.add_function(wrap_pyfunction!(ventas::venta_totales, m)?)?;
-    m.add_function(wrap_pyfunction!(ventas::venta_validar_pagos, m)?)?;
-    m.add_function(wrap_pyfunction!(ventas::venta_efectivo, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_subtotal_py, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_iva_incluido_py, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_totales_py, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_validar_pagos_py, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_efectivo_py, m)?)?;
     m.add_function(wrap_pyfunction!(estadisticas::estadisticas_calcular, m)?)?;
     m.add_function(wrap_pyfunction!(devoluciones::devolucion_registrar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimientos_aplicar, m)?)?;

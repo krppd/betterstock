@@ -1,14 +1,21 @@
+use crate::cantidades;
 use crate::dinero::{Suma, redondear};
-use crate::{cantidades, ventas::venta_subtotal};
+use crate::ventas::venta_subtotal;
 use pyo3::prelude::*;
 use std::collections::HashMap;
 
-type Renglon = (String, String, f64, f64, f64);
-type Venta = (i32, f64, Vec<Renglon>);
-type Devolucion = (f64, Vec<(String, f64, f64)>);
-type Producto = (String, String, f64, f64);
-type Resumen = (usize, f64, f64, f64, f64);
+pub type Renglon = (String, String, f64, f64, f64);
+pub type Venta = (i32, f64, Vec<Renglon>);
+pub type Devolucion = (f64, Vec<(String, f64, f64)>);
+pub type Producto = (String, String, f64, f64);
+pub type Resumen = (usize, f64, f64, f64, f64);
 type Informe = (Resumen, Vec<Producto>, HashMap<i32, f64>);
+
+pub struct InformePublico {
+    pub resumen: Resumen,
+    pub ranking: Vec<Producto>,
+    pub dias: HashMap<i32, f64>,
+}
 
 #[derive(Default)]
 struct Productos {
@@ -34,13 +41,11 @@ impl Productos {
     }
 }
 
-#[pyfunction]
-pub fn estadisticas_calcular(
-    py: Python<'_>,
+pub fn calcular(
     ventas: Vec<Venta>,
     devoluciones: Vec<Devolucion>,
     devuelto_por_dia: Vec<(i32, f64)>,
-) -> PyResult<Informe> {
+) -> Informe {
     let cantidad = ventas.len();
     let (mut unidades, mut total, mut devuelto) = (0.0, 0.0, 0.0);
     let mut productos = Productos::default();
@@ -53,23 +58,23 @@ pub fn estadisticas_calcular(
             suma.agregar(renglon.2);
             productos.agregar(renglon);
         }
-        unidades += cantidades::redondear(suma.total());
+        unidades += cantidades::redondear_valor(suma.total());
     }
     for (importe, items) in devoluciones {
-        total = redondear(py, total - importe, 2)?.max(0.0);
+        total = redondear(total - importe, 2).max(0.0);
         devuelto += importe;
         for (codigo, cantidad, subtotal) in items {
-            unidades = redondear(py, unidades - cantidad, 4)?.max(0.0);
+            unidades = cantidades::redondear_valor(unidades - cantidad).max(0.0);
             if let Some(&i) = productos.indices.get(&codigo) {
                 let fila = &mut productos.filas[i];
-                fila.2 = redondear(py, fila.2 - cantidad, 4)?.max(0.0);
-                fila.3 = redondear(py, fila.3 - subtotal, 2)?.max(0.0);
+                fila.2 = cantidades::redondear_valor(fila.2 - cantidad).max(0.0);
+                fila.3 = redondear(fila.3 - subtotal, 2).max(0.0);
             }
         }
     }
     for (dia, importe) in devuelto_por_dia {
         let neto = dias.entry(dia).or_insert(0.0);
-        *neto = redondear(py, *neto - importe, 2)?.max(0.0);
+        *neto = redondear(*neto - importe, 2).max(0.0);
     }
     let promedio = if cantidad > 0 {
         total / cantidad as f64
@@ -77,7 +82,16 @@ pub fn estadisticas_calcular(
         0.0
     };
     let resumen = (cantidad, unidades, total, promedio, devuelto);
-    Ok((resumen, productos.ordenar(), dias))
+    (resumen, productos.ordenar(), dias)
+}
+
+#[pyfunction]
+pub fn estadisticas_calcular(
+    ventas: Vec<Venta>,
+    devoluciones: Vec<Devolucion>,
+    devuelto_por_dia: Vec<(i32, f64)>,
+) -> Informe {
+    calcular(ventas, devoluciones, devuelto_por_dia)
 }
 
 #[cfg(test)]

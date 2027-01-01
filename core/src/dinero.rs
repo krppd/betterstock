@@ -1,27 +1,33 @@
-use pyo3::prelude::*;
+use crate::decimal;
 
-pub fn redondear(py: Python<'_>, n: f64, decimales: u8) -> PyResult<f64> {
-    n.into_pyobject(py)?
-        .call_method1("__round__", (decimales,))?
-        .extract()
+pub fn redondear(n: f64, decimales: u8) -> f64 {
+    if !n.is_finite() {
+        return n;
+    }
+    format!("{:.*}", usize::from(decimales), n)
+        .parse::<f64>()
+        .unwrap_or(n)
 }
 
-pub fn centavos(py: Python<'_>, n: f64) -> PyResult<i128> {
+pub fn centavos(n: f64) -> i128 {
     if !n.is_finite() {
-        return Ok(0);
+        return 0;
     }
-    let escalado = n * 100.0;
-    if n.abs() < 1e12 && (escalado.fract().abs() - 0.5).abs() > 0.05 {
-        return Ok(escalado.round() as i128);
+    let texto = n.to_string();
+    match decimal::parse_finito(&texto, false).and_then(|valor| valor.a_i128_escalado(2)) {
+        Some(valor) => valor,
+        None => {
+            if n.is_sign_negative() {
+                i128::MIN
+            } else {
+                i128::MAX
+            }
+        }
     }
-    let decimal = py.import("decimal")?.getattr("Decimal")?;
-    let texto = n.into_pyobject(py)?.str()?;
-    decimal
-        .call1((texto,))?
-        .call_method1("quantize", (decimal.call1(("0.01",))?, "ROUND_HALF_UP"))?
-        .call_method1("scaleb", (2,))?
-        .call_method0("__int__")?
-        .extract()
+}
+
+pub fn desde_centavos(valor: i128) -> f64 {
+    valor as f64 / 100.0
 }
 
 #[derive(Default)]
@@ -69,5 +75,31 @@ mod tests {
         let suma: Suma = [1e18, 0.01, -1e18].into_iter().sum();
         assert_eq!(suma.total(), 0.01);
         assert_eq!(std::iter::repeat_n(0.1, 10).sum::<Suma>().total(), 1.0);
+    }
+
+    #[test]
+    fn redondeo_equivale_a_round() {
+        for (valor, esperado) in [
+            (0.005, 0.01),
+            (1.005, 1.0),
+            (2.675, 2.67),
+            (2.685, 2.69),
+            (0.125, 0.12),
+            (0.375, 0.38),
+            (-1.005, -1.0),
+        ] {
+            assert_eq!(redondear(valor, 2), esperado, "{valor}");
+        }
+    }
+
+    #[test]
+    fn centavos_redondean_medio_centavo_hacia_arriba() {
+        assert_eq!(centavos(0.005), 1);
+        assert_eq!(centavos(1.005), 101);
+        assert_eq!(centavos(2.675), 268);
+        assert_eq!(centavos(-1.005), -101);
+        assert_eq!(centavos(499_999_999_950.99), 49_999_999_995_099);
+        assert_eq!(centavos(1e18), 100_000_000_000_000_000_000);
+        assert_eq!(centavos(f64::NAN), 0);
     }
 }
