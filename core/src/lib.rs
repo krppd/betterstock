@@ -14,9 +14,11 @@ mod estadisticas;
 mod fecha;
 mod identificador;
 mod prefs;
+mod py_util;
 mod recuento;
 mod schema;
 mod stock;
+mod usuario_db;
 mod ventas;
 
 #[pymodule]
@@ -43,6 +45,18 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(arqueo::arqueo_calcular, m)?)?;
     m.add_function(wrap_pyfunction!(schema::db_inicializar, m)?)?;
     m.add_function(wrap_pyfunction!(schema::db_version_esquema, m)?)?;
+    m.add_function(wrap_pyfunction!(usuario_db::usuario_listar, m)?)?;
+    m.add_function(wrap_pyfunction!(usuario_db::usuario_buscar, m)?)?;
+    m.add_function(wrap_pyfunction!(usuario_db::usuario_agregar, m)?)?;
+    m.add_function(wrap_pyfunction!(usuario_db::usuario_guardar, m)?)?;
+    m.add_function(wrap_pyfunction!(usuario_db::usuario_crear, m)?)?;
+    m.add_function(wrap_pyfunction!(usuario_db::usuario_autenticar, m)?)?;
+    m.add_function(wrap_pyfunction!(usuario_db::usuario_cambiar_password, m)?)?;
+    m.add_function(wrap_pyfunction!(usuario_db::usuario_hashear_password, m)?)?;
+    m.add_function(wrap_pyfunction!(usuario_db::usuario_verificar_password, m)?)?;
+    m.add_function(wrap_pyfunction!(usuario_db::usuario_hash_viejo, m)?)?;
+    m.add_function(wrap_pyfunction!(usuario_db::usuario_normalizar, m)?)?;
+    m.add_function(wrap_pyfunction!(usuario_db::usuario_normalizar_permiso, m)?)?;
     m.add_function(wrap_pyfunction!(backup_db::backup_generar, m)?)?;
     m.add_function(wrap_pyfunction!(backup_db::backup_validar, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_subtotal, m)?)?;

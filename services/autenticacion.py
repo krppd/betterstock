@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from models import usuario as usuario_modelo
 from models.usuario import Usuario
+from repositories.sqlite import ruta_db
 from repositories.usuario_repositorio import UsuarioRepositorio
+from utils import nucleo
 
 
 class Autenticacion:
@@ -19,26 +22,26 @@ class Autenticacion:
         self._usuarios.inicializar()
 
     def hay_usuarios(self) -> bool:
-        return bool(self._usuarios.listar())
+        return bool(nucleo.nativo.usuario_listar(
+            str(ruta_db(self._usuarios.ruta_archivo))))
 
     def crear_usuario(self, nombre: str, password: str,
                       permiso: str = Usuario.PERMISO_ADMIN) -> Usuario:
         """Nuevo usuario; ValueError si el nombre ya existe."""
-        usuario = Usuario.crear(nombre, password, permiso)
-        self._usuarios.agregar(usuario)
+        datos = nucleo.nativo.usuario_crear(
+            str(ruta_db(self._usuarios.ruta_archivo)),
+            nombre, password, permiso, usuario_modelo.COSTOS_BCRYPT)
+        usuario = Usuario.from_dict(datos)
         self._usuario_actual = usuario
         return usuario
 
     def iniciar_sesion(self, nombre: str, password: str) -> bool:
-        usuario = self._usuarios.buscar(nombre)
-        if usuario is None or not usuario.verificar_password(password):
+        datos = nucleo.nativo.usuario_autenticar(
+            str(ruta_db(self._usuarios.ruta_archivo)),
+            nombre, password, usuario_modelo.COSTOS_BCRYPT)
+        if datos is None:
             return False
-
-        if usuario.necesita_rehash():
-            usuario.actualizar_password(password)
-            self._usuarios.guardar(usuario)
-
-        self._usuario_actual = usuario
+        self._usuario_actual = Usuario.from_dict(datos)
         return True
 
     def cerrar_sesion(self) -> None:
@@ -49,11 +52,8 @@ class Autenticacion:
         usuario = self._usuario_actual
         if usuario is None:
             raise ValueError("No hay una sesión iniciada.")
-        if not usuario.verificar_password(password_actual):
-            raise ValueError("La contraseña actual no es correcta.")
-        if len(password_nueva) < self.LARGO_MINIMO_PASSWORD:
-            raise ValueError(
-                "La contraseña debe tener al menos "
-                f"{self.LARGO_MINIMO_PASSWORD} caracteres.")
-        usuario.actualizar_password(password_nueva)
-        self._usuarios.guardar(usuario)
+        datos = nucleo.nativo.usuario_cambiar_password(
+            str(ruta_db(self._usuarios.ruta_archivo)),
+            usuario.nombre, password_actual, password_nueva,
+            usuario_modelo.COSTOS_BCRYPT)
+        self._usuario_actual = Usuario.from_dict(datos)
