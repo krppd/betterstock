@@ -6,13 +6,17 @@ import unicodedata
 from pathlib import Path
 
 from services.importador.alias import ALIAS, CAMPOS
+from utils import nucleo
 
 DELIMITADORES: tuple[str, ...] = (",", ";", "\t", "|")
 LINEAS_MUESTRA: int = 30
 
 
 def normalizar(texto: str) -> str:
-    descompuesto = unicodedata.normalize("NFKD", str(texto or ""))
+    texto = str(texto or "")
+    if nucleo.nativo:
+        return nucleo.nativo.importador_normalizar(texto)
+    descompuesto = unicodedata.normalize("NFKD", texto)
     sin_acentos = "".join(c for c in descompuesto if not unicodedata.combining(c)).casefold()
     return "".join(c for c in sin_acentos if c.isalnum())
 
@@ -26,12 +30,22 @@ def detectar_delimitador(muestra: str) -> str:
         return ","
     mejor = DELIMITADORES[0]
     mejor_puntaje = (0, 0, 0.0)
-    for delimitador in DELIMITADORES:
-        try:
-            filas = list(csv.reader(lineas, delimiter=delimitador))
-        except csv.Error:
-            continue
-        conteos = [len(fila) for fila in filas if len(fila) > 1]
+    if nucleo.nativo:
+        todos = list(zip(
+            DELIMITADORES,
+            nucleo.nativo.importador_delimitadores_conteos(lineas),
+            strict=True,
+        ))
+    else:
+        todos = []
+        for delimitador in DELIMITADORES:
+            try:
+                filas = list(csv.reader(lineas, delimiter=delimitador))
+            except csv.Error:
+                continue
+            conteos = [len(fila) for fila in filas if len(fila) > 1]
+            todos.append((delimitador, conteos))
+    for delimitador, conteos in todos:
         if not conteos:
             continue
         moda = max(set(conteos), key=conteos.count)
@@ -57,6 +71,11 @@ def detectar_codificacion(ruta: str | Path) -> str:
 
 
 def coincidir_columnas(cabeceras: list[str]) -> dict[str, int]:
+    if nucleo.nativo:
+        return dict(nucleo.nativo.importador_coincidir_columnas(
+            [str(cabecera or "") for cabecera in cabeceras],
+            [(campo, ALIAS[campo]) for campo in CAMPOS],
+        ))
     normalizados = [normalizar(cabecera) for cabecera in cabeceras]
     alias_por_campo = {
         campo: {normalizar(alias) for alias in ALIAS[campo]} for campo in CAMPOS
@@ -99,6 +118,8 @@ def parsear_precio(texto: str) -> float | None:
     limpio = str(texto or "").strip()
     if not limpio:
         return None
+    if nucleo.nativo:
+        return nucleo.nativo.importador_parsear_precio(limpio)
     limpio = (
         limpio.replace("$", "")
         .replace("€", "")
