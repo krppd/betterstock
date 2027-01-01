@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import math
-
 from models import calculos_venta
 from models.producto import Producto
-from utils.formato import es_cantidad, formatear_cantidad, formatear_dinero, redondear_cantidad
+from utils import nucleo
+from utils.formato import formatear_cantidad, formatear_dinero
 
 PREFIJO_COMODIN = "COMODIN"
 
@@ -12,14 +11,12 @@ SEPARADORES_DETALLE = (";", "|")
 
 
 def tiene_separadores_detalle(texto: str) -> bool:
-    return any(separador in str(texto) for separador in SEPARADORES_DETALLE)
+    return bool(nucleo.nativo.venta_tiene_separadores(str(texto)))
 
 
 def validar_texto_sin_separadores(texto: str, descripcion: str) -> str:
-    for separador in SEPARADORES_DETALLE:
-        if separador in str(texto):
-            raise ValueError(f"{descripcion} no puede llevar {separador!r}.")
-    return str(texto)
+    return nucleo.nativo.venta_validar_texto_sin_separadores(
+        str(texto), descripcion)
 
 
 def es_codigo_comodin(codigo: str) -> bool:
@@ -27,40 +24,11 @@ def es_codigo_comodin(codigo: str) -> bool:
 
 
 def validar_descripcion_comodin(descripcion: str) -> str:
-    nombre = str(descripcion).strip()
-    if not nombre:
-        raise ValueError("La descripción del comodín no puede estar vacía.")
-    return validar_texto_sin_separadores(nombre, "La descripción del comodín")
-
-
-def _cantidad_de_texto(texto: str) -> float | None:
-    if not es_cantidad(texto):
-        return None
-    try:
-        valor = float(str(texto).strip().replace(",", "."))
-    except ValueError:
-        return None
-    if not math.isfinite(valor):
-        return None
-    return valor
+    return nucleo.nativo.venta_validar_descripcion_comodin(str(descripcion))
 
 
 def candidatos_de_cantidad(texto: str) -> list[tuple[str, float]]:
-    partes = str(texto).split("*")
-    if len(partes) != 2:
-        return [(str(texto), 1.0)]
-    izquierda, derecha = partes
-    cantidad_izquierda = _cantidad_de_texto(izquierda)
-    cantidad_derecha = _cantidad_de_texto(derecha)
-    if cantidad_izquierda is None and cantidad_derecha is None:
-        return [(str(texto), 1.0)]
-    if cantidad_derecha is None:
-        return [(derecha, cantidad_izquierda)] if derecha else [(str(texto), 1.0)]
-    if cantidad_izquierda is None:
-        return [(izquierda, cantidad_derecha)] if izquierda else [(str(texto), 1.0)]
-    if cantidad_izquierda <= cantidad_derecha:
-        return [(derecha, cantidad_izquierda), (izquierda, cantidad_derecha)]
-    return [(izquierda, cantidad_derecha), (derecha, cantidad_izquierda)]
+    return list(nucleo.nativo.venta_candidatos_cantidad(str(texto)))
 
 
 class ItemVenta:
@@ -75,12 +43,8 @@ class ItemVenta:
         en_oferta: bool = False,
         es_comodin: bool = False,
     ) -> None:
-        if precio_unitario < 0:
-            raise ValueError("El precio no puede ser negativo.")
-        if alicuota_iva < 0:
-            raise ValueError("La alícuota no puede ser negativa.")
-        if not 0 <= descuento <= 100:
-            raise ValueError("El descuento debe estar entre 0 y 100.")
+        nucleo.nativo.venta_validar_item(
+            precio_unitario, alicuota_iva, descuento)
         self._codigo = codigo
         self._nombre = nombre
         self._precio_unitario = precio_unitario
@@ -109,10 +73,7 @@ class ItemVenta:
 
     @cantidad.setter
     def cantidad(self, valor: float) -> None:
-        valor = redondear_cantidad(valor)
-        if valor <= 0:
-            raise ValueError("La cantidad debe ser mayor a 0.")
-        self._cantidad = valor
+        self._cantidad = float(nucleo.nativo.venta_cantidad_item(valor))
 
     @property
     def subtotal(self) -> float:
@@ -147,8 +108,7 @@ class ItemVenta:
         return self.subtotal - self.iva
 
     def aplicar_descuento(self, descuento: float) -> None:
-        if not 0 <= descuento <= 100:
-            raise ValueError("El descuento debe estar entre 0 y 100.")
+        nucleo.nativo.venta_validar_descuento(float(descuento))
         self._descuento = float(descuento)
 
     def __str__(self) -> str:
@@ -165,9 +125,7 @@ class Venta:
 
     @staticmethod
     def _validar_porcentaje(valor: float, descripcion: str) -> float:
-        if not 0 <= valor <= 100:
-            raise ValueError(f"{descripcion} debe estar entre 0 y 100.")
-        return float(valor)
+        return float(nucleo.nativo.venta_validar_porcentaje(float(valor), descripcion))
 
     @property
     def items(self) -> tuple[ItemVenta, ...]:

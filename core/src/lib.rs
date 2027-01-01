@@ -67,6 +67,21 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(ventas::venta_totales_py, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_validar_pagos_py, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_efectivo_py, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_candidatos_cantidad, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_validar_item, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_validar_descuento, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_validar_porcentaje, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_cantidad_item, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_tiene_separadores, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        ventas::venta_validar_descripcion_comodin,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        ventas::venta_validar_texto_sin_separadores,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_validar_agregado, m)?)?;
     m.add_function(wrap_pyfunction!(estadisticas::estadisticas_calcular, m)?)?;
     m.add_function(wrap_pyfunction!(devoluciones::devolucion_registrar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimientos_aplicar, m)?)?;

@@ -125,3 +125,196 @@ mod tests {
         assert_eq!(efectivo(vec![(1.0, 0.01), (200.0, 189.61)]), (201.0, 11.38));
     }
 }
+
+fn cantidad_texto(texto: &str) -> Option<f64> {
+    let limpio = texto.trim().replace(',', ".");
+    if !crate::cantidades::es_cantidad_texto(texto) {
+        return None;
+    }
+    let valor = crate::decimal::parse_f64(&limpio, false)?;
+    if !valor.is_finite() {
+        return None;
+    }
+    Some(valor)
+}
+
+pub fn candidatos(texto: &str) -> Vec<(String, f64)> {
+    let partes: Vec<&str> = texto.split('*').collect();
+    if partes.len() != 2 {
+        return vec![(texto.to_string(), 1.0)];
+    }
+    let izquierda = partes[0];
+    let derecha = partes[1];
+    let cantidad_izquierda = cantidad_texto(izquierda);
+    let cantidad_derecha = cantidad_texto(derecha);
+    match (cantidad_izquierda, cantidad_derecha) {
+        (None, None) => vec![(texto.to_string(), 1.0)],
+        (Some(cantidad), None) => {
+            if derecha.is_empty() {
+                vec![(texto.to_string(), 1.0)]
+            } else {
+                vec![(derecha.to_string(), cantidad)]
+            }
+        }
+        (None, Some(cantidad)) => {
+            if izquierda.is_empty() {
+                vec![(texto.to_string(), 1.0)]
+            } else {
+                vec![(izquierda.to_string(), cantidad)]
+            }
+        }
+        (Some(izquierda_cantidad), Some(derecha_cantidad)) => {
+            if izquierda_cantidad <= derecha_cantidad {
+                vec![
+                    (derecha.to_string(), izquierda_cantidad),
+                    (izquierda.to_string(), derecha_cantidad),
+                ]
+            } else {
+                vec![
+                    (izquierda.to_string(), derecha_cantidad),
+                    (derecha.to_string(), izquierda_cantidad),
+                ]
+            }
+        }
+    }
+}
+
+#[pyfunction]
+pub fn venta_candidatos_cantidad(
+    py: Python<'_>,
+    texto: &str,
+) -> PyResult<pyo3::Py<pyo3::types::PyList>> {
+    let lista = pyo3::types::PyList::empty(py);
+    for candidato in candidatos(texto) {
+        lista.append(candidato)?;
+    }
+    Ok(lista.unbind())
+}
+
+#[pyfunction]
+pub fn venta_validar_item(
+    py: Python<'_>,
+    precio: f64,
+    alicuota: f64,
+    descuento: f64,
+) -> PyResult<()> {
+    if precio < 0.0 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "El precio no puede ser negativo.",
+        ));
+    }
+    if alicuota < 0.0 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "La alícuota no puede ser negativa.",
+        ));
+    }
+    if !(0.0..=100.0).contains(&descuento) {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "El descuento debe estar entre 0 y 100.",
+        ));
+    }
+    let _ = py;
+    Ok(())
+}
+
+#[pyfunction]
+pub fn venta_validar_descuento(py: Python<'_>, descuento: f64) -> PyResult<()> {
+    if !(0.0..=100.0).contains(&descuento) {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "El descuento debe estar entre 0 y 100.",
+        ));
+    }
+    let _ = py;
+    Ok(())
+}
+
+#[pyfunction]
+pub fn venta_validar_porcentaje(py: Python<'_>, valor: f64, descripcion: &str) -> PyResult<f64> {
+    if !(0.0..=100.0).contains(&valor) {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "{descripcion} debe estar entre 0 y 100."
+        )));
+    }
+    let _ = py;
+    Ok(valor)
+}
+
+#[pyfunction]
+pub fn venta_cantidad_item(py: Python<'_>, valor: f64) -> PyResult<f64> {
+    let valor = crate::cantidades::redondear_valor(valor);
+    if valor <= 0.0 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "La cantidad debe ser mayor a 0.",
+        ));
+    }
+    let _ = py;
+    Ok(valor)
+}
+
+#[pyfunction]
+pub fn venta_tiene_separadores(texto: &str) -> bool {
+    texto.contains(';') || texto.contains('|')
+}
+
+#[pyfunction]
+pub fn venta_validar_descripcion_comodin(py: Python<'_>, descripcion: &str) -> PyResult<String> {
+    let nombre = descripcion.trim();
+    if nombre.is_empty() {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "La descripción del comodín no puede estar vacía.",
+        ));
+    }
+    for separador in [';', '|'] {
+        if nombre.contains(separador) {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "La descripción del comodín no puede llevar '{separador}'."
+            )));
+        }
+    }
+    let _ = py;
+    Ok(nombre.to_string())
+}
+
+#[pyfunction]
+pub fn venta_validar_texto_sin_separadores(
+    py: Python<'_>,
+    texto: &str,
+    descripcion: &str,
+) -> PyResult<String> {
+    for separador in [';', '|'] {
+        if texto.contains(separador) {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "{descripcion} no puede llevar '{separador}'."
+            )));
+        }
+    }
+    let _ = py;
+    Ok(texto.to_string())
+}
+
+#[pyfunction]
+pub fn venta_validar_agregado(
+    py: Python<'_>,
+    stock_actual: f64,
+    nombre: &str,
+    en_venta: f64,
+    cantidad: f64,
+) -> PyResult<f64> {
+    if stock_actual <= 0.0 {
+        return Err(crate::errores::Error::SinStock(nombre.to_string()).a_pyerr(py));
+    }
+    let cantidad = crate::cantidades::redondear_valor(cantidad);
+    if cantidad <= 0.0 {
+        return Err(crate::errores::Error::Validacion(
+            "La cantidad debe ser mayor a 0.".to_string(),
+        )
+        .a_pyerr(py));
+    }
+    let en_venta = crate::cantidades::redondear_valor(en_venta);
+    let total = crate::cantidades::redondear_valor(en_venta + cantidad);
+    let stock = crate::cantidades::redondear_valor(stock_actual);
+    if total > stock {
+        return Err(crate::errores::Error::LimiteStock.a_pyerr(py));
+    }
+    Ok(cantidad)
+}
