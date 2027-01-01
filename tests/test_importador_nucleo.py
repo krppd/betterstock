@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from services.importador import deteccion
-from services.importador.modelo import MODO_CATALOGO, MODO_PRECIOS
+from services.importador.modelo import MODO_CATALOGO, MODO_PRECIOS, MODO_STOCK
 from services.importador.secciones import (
     detectar_secciones,
     es_fila_de_encabezados,
@@ -112,3 +112,55 @@ def test_secciones_paridad(motor) -> None:
     assert es_fila_de_encabezados(["Código", "Descripción"])
     assert es_fila_separadora(["PRECIOS", ""])
     assert not es_fila_separadora(["A1", "500"])
+
+
+def test_secciones_casos_limite(motor) -> None:
+    assert detectar_secciones([]) == []
+    assert detectar_secciones([[], ["", " "]]) == []
+
+    catalogo = detectar_secciones([
+        ["Codigo", "Nombre", "Precio"],
+        ["A1", "Gaseosa", "1.234,56"],
+        [],
+        ["A2", "Pizza", "250"],
+    ])
+    assert len(catalogo) == 1
+    assert catalogo[0].titulo == ""
+    assert catalogo[0].cabeceras == ["Codigo", "Nombre", "Precio"]
+    assert catalogo[0].fila_cabecera == 0
+    assert catalogo[0].filas == [1, 3]
+    assert catalogo[0].fila_fin == 3
+    assert catalogo[0].tipo_sugerido == MODO_CATALOGO
+
+    precios = detectar_secciones([
+        ["Codigo", "Costo", ""],
+        ["A1", "80", ""],
+    ])
+    assert precios[0].cabeceras == ["Codigo", "Costo"]
+    assert precios[0].tipo_sugerido == MODO_PRECIOS
+
+    stock = detectar_secciones([
+        ["Categoria", "Unidad", "Stock"],
+        ["Bebidas", "Unidad", "5"],
+    ])
+    assert stock[0].cabeceras == ["Categoria", "Unidad", "Stock"]
+    assert stock[0].tipo_sugerido == MODO_STOCK
+
+    titulada = detectar_secciones([
+        ["CATALOGO", "", ""],
+        ["Codigo", "Nombre", "Precio"],
+        ["A1", "Gaseosa", "100"],
+        ["PRECIOS", "", ""],
+        ["Codigo", "Costo", ""],
+        ["A1", "80", ""],
+    ])
+    assert [seccion.titulo for seccion in titulada] == ["CATALOGO", "PRECIOS"]
+    assert titulada[0].filas == [2]
+    assert titulada[1].filas == [5]
+    assert titulada[1].tipo_sugerido == MODO_PRECIOS
+
+    assert es_fila_de_encabezados(["Código", "Nombre", ""])
+    assert not es_fila_de_encabezados(["Código", "Otro"])
+    assert es_fila_separadora(["PRECIOS", "", ""])
+    assert not es_fila_separadora(["PRECIOS", "100", ""])
+    assert not es_fila_separadora(["a", "b", "c", "d"])

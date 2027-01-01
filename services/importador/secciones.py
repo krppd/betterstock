@@ -3,6 +3,7 @@ from __future__ import annotations
 from services.importador.alias import ALIAS, CAMPOS
 from services.importador.deteccion import normalizar, parsear_precio
 from services.importador.modelo import MODO_CATALOGO, MODO_PRECIOS, MODO_STOCK, Seccion
+from utils import nucleo
 
 _ALIAS_TODOS: set[str] = {
     normalizar(alias) for campo in CAMPOS for alias in ALIAS[campo]
@@ -27,12 +28,22 @@ def recortar_vacias(celdas: list[str]) -> list[str]:
 
 
 def es_fila_de_encabezados(fila: list[str]) -> bool:
+    if nucleo.nativo:
+        return nucleo.nativo.importador_es_fila_de_encabezados(
+            [str(celda or "") for celda in fila],
+            list(_ALIAS_TODOS),
+        )
     valores = [normalizar(celda) for celda in fila]
     conocidos = [valor for valor in valores if valor in _ALIAS_TODOS]
     return len(conocidos) >= 2
 
 
 def es_fila_separadora(fila: list[str]) -> bool:
+    if nucleo.nativo:
+        return nucleo.nativo.importador_es_fila_separadora(
+            [str(celda or "") for celda in fila],
+            list(_ALIAS_TODOS),
+        )
     celdas = [str(celda or "").strip() for celda in fila]
     while celdas and not celdas[-1]:
         celdas.pop()
@@ -48,6 +59,33 @@ def es_fila_separadora(fila: list[str]) -> bool:
 def detectar_secciones(filas: list[list[str]]) -> list[Seccion]:
     if not filas:
         return []
+    if nucleo.nativo:
+        return [
+            Seccion(
+                titulo=titulo,
+                fila_inicio=fila_inicio,
+                fila_fin=fila_fin,
+                filas=filas_datos,
+                cabeceras=cabeceras,
+                fila_cabecera=fila_cabecera,
+                tipo_sugerido=tipo_sugerido,
+            )
+            for (
+                titulo,
+                fila_inicio,
+                fila_fin,
+                filas_datos,
+                cabeceras,
+                fila_cabecera,
+                tipo_sugerido,
+            ) in nucleo.nativo.importador_detectar_secciones(
+                filas,
+                list(_ALIAS_TODOS),
+                list(_ALIAS_NOMBRE),
+                list(_ALIAS_PRECIO),
+                list(_ALIAS_STOCK),
+            )
+        ]
     ancho = max(len(fila) for fila in filas)
     completas = [list(fila) + [""] * (ancho - len(fila)) for fila in filas]
     secciones: list[Seccion] = []

@@ -9,6 +9,7 @@ mod estadisticas;
 mod identificador;
 mod importador;
 mod recuento;
+mod secciones;
 mod stock;
 mod ventas;
 
@@ -32,6 +33,18 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     m.add_function(wrap_pyfunction!(
         importador::importador_coincidir_columnas,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        secciones::importador_es_fila_de_encabezados,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        secciones::importador_es_fila_separadora,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        secciones::importador_detectar_secciones,
         m
     )?)?;
     m.add_function(wrap_pyfunction!(cantidades::redondear, m)?)?;
