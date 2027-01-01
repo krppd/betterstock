@@ -6,6 +6,7 @@ mod arqueo;
 mod cantidades;
 mod dinero;
 mod estadisticas;
+mod identificador;
 mod recuento;
 mod stock;
 mod ventas;
@@ -13,6 +14,15 @@ mod ventas;
 #[pymodule]
 fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("VERSION_API", 1)?;
+    m.add_function(wrap_pyfunction!(
+        identificador::identificador_normalizar_cuit,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        identificador::identificador_es_cuit_valido,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(identificador::identificador_tipo, m)?)?;
     m.add_function(wrap_pyfunction!(cantidades::redondear, m)?)?;
     m.add_function(wrap_pyfunction!(cantidades::stock_conteos_en_milesimas, m)?)?;
     m.add_function(wrap_pyfunction!(recuento::stock_recuento_diferencia, m)?)?;
