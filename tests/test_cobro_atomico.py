@@ -350,3 +350,34 @@ def test_cantidades_devueltas_no_ignora_una_conexion_prestada(caja):
         assert db.execute("SELECT stock_actual FROM productos WHERE codigo='A'").fetchone() == (7,)
         db.rollback()
     assert _devoluciones(base) == ([], [])
+
+
+@pytest.mark.parametrize("saldo", [999999.999, "ilegible", b"\xff", -1, float("inf")])
+def test_restitucion_invalida_revierte_incluso_los_items_anteriores(caja, saldo):
+    base, _, ventas, _ = caja
+    venta = ventas.cobrar(date.today(), medio_pago=METODO_EFECTIVO)
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute("UPDATE productos SET stock_actual=? WHERE codigo='B'", (saldo,))
+    anterior = _estado(base)
+    with pytest.raises(ErrorValidacion, match="stock"):
+        registrar_devolucion(venta.referencia, {"A": 1, "B": .001}, motivo="Prueba", base=base)
+    assert _estado(base) == anterior
+    assert _devoluciones(base) == ([], [])
+
+
+def test_devolver_milesimas_usa_la_misma_cantidad_en_stock_detalle_y_total(caja):
+    base, _, ventas, _ = caja
+    venta = ventas.cobrar(date.today(), medio_pago=METODO_EFECTIVO)
+    anterior = _estado(base)
+    with pytest.raises(ErrorValidacion, match="cantidad"):
+        registrar_devolucion(venta.referencia, {"A": .0004}, motivo="Prueba", base=base)
+    assert _estado(base) == anterior
+    assert _devoluciones(base) == ([], [])
+    dev = registrar_devolucion(venta.referencia, {"A": .0005}, motivo="Prueba", base=base)
+    assert dev.total == .02
+    assert dev.items[0].cantidad == .001
+    assert cantidades_devueltas(venta.referencia, base) == {"A": .001}
+    with closing(sqlite3.connect(base)) as db:
+        assert db.execute("SELECT stock_actual FROM productos WHERE codigo='A'").fetchone() == (.876,)
+        assert db.execute("SELECT cantidad FROM movimientos WHERE tipo='Entrada'").fetchall() == [(.001,)]
+        assert db.execute("SELECT cantidad,subtotal FROM devolucion_items").fetchall() == [(.001, .02)]

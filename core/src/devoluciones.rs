@@ -1,8 +1,10 @@
+use crate::cantidades;
 use crate::db;
 use crate::decimal;
 use crate::dinero::redondear;
 use crate::errores::Error;
-use crate::venta_dominio::AVISO_CUENTA;
+use crate::stock;
+use crate::venta_dominio::{AVISO_CUENTA, es_codigo_comodin};
 use crate::ventas_db;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -10,7 +12,6 @@ use pyo3::types::{PyDict, PyList, PyTuple};
 use rusqlite::Transaction;
 use std::collections::HashMap;
 
-const PREFIJO_COMODIN: &str = "COMODIN-";
 const PREFIJO_MOVIMIENTO: &str = "Devolución venta";
 
 type ItemProcesado = (String, f64, f64, f64);
@@ -105,9 +106,9 @@ fn normalizar(
         Some(valor) => valor,
         None => *precios.get(&item.codigo).unwrap_or(&0.0),
     };
-    let cantidad = item.cantidad;
+    let cantidad = cantidades::redondear_valor(item.cantidad);
     let subtotal = redondear(cantidad * precio, 2);
-    if !cantidad.is_finite() || !precio.is_finite() || !subtotal.is_finite() {
+    if !item.cantidad.is_finite() || !precio.is_finite() || !subtotal.is_finite() {
         return Err(Error::Validacion(
             "La cantidad o el precio de la devolución no son válidos.".to_string(),
         ));
@@ -286,42 +287,17 @@ fn registrar(
                 &[&devolucion_id, codigo, cantidad, precio, subtotal],
                 "No se registró el detalle de la devolución.",
             )?;
-            if codigo.starts_with(PREFIJO_COMODIN) {
+            if es_codigo_comodin(codigo) {
                 continue;
             }
-            match tx.execute(
-                "UPDATE productos SET stock_actual = stock_actual + ? WHERE codigo = ?",
-                rusqlite::params![cantidad, codigo],
-            ) {
-                Ok(1) => {}
-                Ok(_) => {
-                    return Err(Error::Negocio(format!(
-                        "No se restituyó el stock de {codigo}."
-                    )));
-                }
-                Err(_) => {
-                    return Err(Error::Negocio(
-                        "No se pudo guardar la devolución.".to_string(),
-                    ));
-                }
-            }
-            match tx.execute(
-                "INSERT INTO movimientos(fecha, codigo_producto, tipo, cantidad, motivo) \
-                 VALUES (?, ?, 'Entrada', ?, ?)",
-                rusqlite::params![fecha_iso, codigo, cantidad, &texto_movimiento],
-            ) {
-                Ok(1) => {}
-                Ok(_) => {
-                    return Err(Error::Negocio(
-                        "No se registró el movimiento de la devolución.".to_string(),
-                    ));
-                }
-                Err(_) => {
-                    return Err(Error::Negocio(
-                        "No se pudo guardar la devolución.".to_string(),
-                    ));
-                }
-            }
+            stock::movimiento_en_transaccion(
+                tx,
+                "Entrada",
+                codigo,
+                *cantidad,
+                fecha_iso,
+                &texto_movimiento,
+            )?;
         }
         Ok((
             devolucion_id,
