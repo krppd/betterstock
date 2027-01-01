@@ -414,6 +414,51 @@ def test_dia_cerrado_bloquea(servicio_cierre, servicio_caja, codigos, ventas):
         )
 
 
+def test_un_turno_ya_cerrado_en_otra_caja_no_admite_movimientos(
+        base, servicio_turnos, servicio_caja, reloj):
+    anterior = servicio_turnos.abrir(50, "cajero")
+    reloj.set(datetime(2026, 11, 7, 11, 0))
+    cerrado = ServicioTurnos(TurnoRepositorio(base), VentaRepositorio(base)).cerrar(
+        50, "cajero", "vendedor")
+    actual = servicio_turnos.abrir(50, "cajero")
+    assert anterior.id_turno == cerrado.id_turno != actual.id_turno
+    assert not anterior.cerrado
+    with pytest.raises(ErrorCaja, match="turno está cerrado"):
+        servicio_caja.registrar("egreso", "Retiro", 20, fecha=HOY, turno=anterior)
+    assert servicio_caja.listar() == []
+    assert servicio_turnos.arqueo().efectivo_esperado == 50
+    servicio_caja.registrar("egreso", "Retiro", 20, fecha=HOY, turno=actual)
+    assert servicio_turnos.arqueo().efectivo_esperado == 30
+    with pytest.raises(ErrorCaja, match="turno está cerrado"):
+        servicio_caja.anular(1, "", "Corrección", turno=anterior)
+    assert not servicio_caja.listar()[0].anulado
+
+
+def test_anular_distingue_una_consulta_fallida_de_un_id_inexistente(base, servicio_caja):
+    with pytest.raises(ErrorCaja, match="no encontrado"):
+        servicio_caja.anular(99, "000", "Error")
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute("ALTER TABLE caja_movimientos RENAME TO movimientos_ilegibles")
+    with pytest.raises(sqlite3.OperationalError, match="caja_movimientos"):
+        servicio_caja.anular(99, "000", "Error")
+
+
+@pytest.mark.parametrize("columna, valor", [
+    ("fecha", "2026-02-29"), ("tipo", "otro"), ("concepto", "  "),
+    ("importe", "ilegible"), ("importe", float("inf")), ("importe", -1),
+])
+def test_anular_valida_el_movimiento_antes_de_modificarlo(base, caja_repo, columna, valor):
+    caja = ServicioCaja(caja_repo)
+    mov = caja.registrar("egreso", "Retiro", 20, fecha=HOY)
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute(f"UPDATE caja_movimientos SET {columna} = ?", (valor,))
+        antes = db.execute("SELECT * FROM caja_movimientos").fetchall()
+    with pytest.raises(ErrorCaja):
+        caja.anular(mov.id_movimiento, "supervisor", "Corrección")
+    with closing(sqlite3.connect(base)) as db:
+        assert db.execute("SELECT * FROM caja_movimientos").fetchall() == antes
+
+
 def test_turno_descuenta(servicio_turnos, servicio_caja, ventas, reloj):
     reloj.set(datetime(2026, 11, 7, 8, 0, 0))
     turno = servicio_turnos.abrir(fondo_inicial=500.0, usuario="cajero")

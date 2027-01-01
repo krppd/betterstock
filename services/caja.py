@@ -76,6 +76,7 @@ class ServicioCaja:
                     "importe": importe,
                     "categoria": categoria,
                     "usuario": usuario,
+                    "id_turno": turno.id_turno if turno is not None else None,
                     "turno_cerrado": turno is not None and turno.cerrado,
                 })
         except ErrorValidacion as error:
@@ -109,6 +110,7 @@ class ServicioCaja:
                     "codigo": codigo or "",
                     "motivo": motivo or "",
                     "anulado_por": anulado_por or "",
+                    "id_turno": turno.id_turno if turno is not None else None,
                     "turno_cerrado": turno is not None and turno.cerrado,
                     "validar_codigo": validar_codigo,
                     "revisar_turnos": revisar_turnos,

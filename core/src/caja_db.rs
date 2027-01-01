@@ -1,15 +1,13 @@
 use crate::codigo_db;
 use crate::db;
-use crate::decimal;
 use crate::errores::Error;
 use crate::fecha;
 use crate::modelo::validar_movimiento_caja;
-use crate::py_util::{fila_valores, python_str_valor};
-use pyo3::exceptions::PyKeyError;
+use crate::py_util::{campo, f64_valor, fila_valores, python_str_valor};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use rusqlite::Transaction;
 use rusqlite::types::Value;
+use rusqlite::{OptionalExtension, Transaction};
 
 fn valor_texto(valor: &Value) -> Result<String, String> {
     match valor {
@@ -23,18 +21,6 @@ fn valor_texto(valor: &Value) -> Result<String, String> {
     }
 }
 
-fn valor_f64(valor: &Value) -> Option<f64> {
-    match valor {
-        Value::Null => Some(0.0),
-        Value::Integer(valor) => Some(*valor as f64),
-        Value::Real(valor) => Some(*valor),
-        Value::Text(texto) => decimal::parse_f64(texto.trim(), false),
-        Value::Blob(bytes) => std::str::from_utf8(bytes)
-            .ok()
-            .and_then(|texto| decimal::parse_f64(texto.trim(), false)),
-    }
-}
-
 fn valor_bool(valor: &Value) -> bool {
     match valor {
         Value::Integer(valor) => *valor != 0,
@@ -45,7 +31,6 @@ fn valor_bool(valor: &Value) -> bool {
 }
 
 fn dia_cerrado(tx: &Transaction<'_>, fecha_iso: &str) -> Result<bool, Error> {
-    use rusqlite::OptionalExtension;
     let existe: Option<i64> = tx
         .query_row(
             "SELECT 1 FROM cierres WHERE fecha = ? LIMIT 1",
@@ -90,10 +75,23 @@ fn insertar_movimiento<'py>(
     Ok(diccionario)
 }
 
-fn campo<'py>(datos: &Bound<'py, PyDict>, clave: &str) -> PyResult<Bound<'py, PyAny>> {
-    datos
-        .get_item(clave)?
-        .ok_or_else(|| PyKeyError::new_err(clave.to_string()))
+fn id_turno(datos: &Bound<'_, PyDict>) -> PyResult<Option<i64>> {
+    match datos.get_item("id_turno")? {
+        Some(id) => id.extract(),
+        None => Ok(None),
+    }
+}
+
+fn turno_inactivo(tx: &Transaction<'_>, id: Option<i64>) -> Result<bool, Error> {
+    let Some(id) = id else {
+        return Ok(false);
+    };
+    tx.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM turnos WHERE id = ? AND estado = 'abierto')",
+        [id],
+        |fila| fila.get(0),
+    )
+    .map_err(db::error_sqlite)
 }
 
 #[pyfunction]
@@ -110,13 +108,14 @@ pub fn caja_registrar(
     let categoria: String = campo(datos, "categoria")?.extract()?;
     let usuario: String = campo(datos, "usuario")?.extract()?;
     let turno_cerrado: bool = campo(datos, "turno_cerrado")?.extract()?;
+    let id_turno = id_turno(datos)?;
     let resultado = db::escribir(ruta, |tx| {
         if dia_cerrado(tx, &fecha_iso)? {
             return Err(Error::Validacion(
                 "No se pueden registrar movimientos: el día está cerrado.".to_string(),
             ));
         }
-        if turno_cerrado {
+        if turno_cerrado || turno_inactivo(tx, id_turno)? {
             return Err(Error::Validacion(
                 "No se pueden registrar movimientos: el turno está cerrado.".to_string(),
             ));
@@ -166,6 +165,7 @@ pub fn caja_anular(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>) -> PyR
     let motivo: String = campo(datos, "motivo")?.extract()?;
     let anulado_por: String = campo(datos, "anulado_por")?.extract()?;
     let turno_cerrado: bool = campo(datos, "turno_cerrado")?.extract()?;
+    let id_turno = id_turno(datos)?;
     let validar_codigo: bool = campo(datos, "validar_codigo")?.extract()?;
     let revisar_turnos: bool = campo(datos, "revisar_turnos")?.extract()?;
     let resultado = db::escribir(ruta, |tx| {
@@ -174,26 +174,28 @@ pub fn caja_anular(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>) -> PyR
                 "SELECT fecha, hora, tipo, concepto, categoria, importe, usuario, \
                  anulado, anulado_por, motivo_anulacion FROM caja_movimientos WHERE id = ?",
                 [id_movimiento],
-                |fila| {
-                    let mut valores = Vec::with_capacity(10);
-                    for indice in 0..10 {
-                        valores.push(fila.get::<_, Value>(indice)?);
-                    }
-                    Ok(valores)
-                },
+                |fila| fila_valores(fila, 10),
             )
-            .ok();
+            .optional()
+            .map_err(db::error_sqlite)?;
         let Some(valores) = fila else {
             return Err(Error::Validacion(
                 "Movimiento de caja no encontrado.".to_string(),
             ));
         };
         let fecha = valor_texto(&valores[0]).map_err(Error::Validacion)?;
+        if fecha::parse_iso(&fecha).is_none() {
+            return Err(Error::Validacion(
+                "La fecha del movimiento no es válida.".to_string(),
+            ));
+        }
         let hora = valor_texto(&valores[1]).map_err(Error::Validacion)?;
         let tipo = valor_texto(&valores[2]).map_err(Error::Validacion)?;
         let concepto = valor_texto(&valores[3]).map_err(Error::Validacion)?;
         let categoria = valor_texto(&valores[4]).map_err(Error::Validacion)?;
-        let importe = valor_f64(&valores[5]).unwrap_or(0.0);
+        let importe =
+            validar_movimiento_caja(&tipo, &concepto, f64_valor(&valores[5]).unwrap_or(f64::NAN))
+                .map_err(Error::Validacion)?;
         let usuario = valor_texto(&valores[6]).map_err(Error::Validacion)?;
         if valor_bool(&valores[7]) {
             return Err(Error::Validacion(
@@ -205,7 +207,7 @@ pub fn caja_anular(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>) -> PyR
                 "No se puede anular: el día está cerrado.".to_string(),
             ));
         }
-        if turno_cerrado {
+        if turno_cerrado || turno_inactivo(tx, id_turno)? {
             return Err(Error::Validacion(
                 "No se puede anular: el turno está cerrado.".to_string(),
             ));
@@ -389,7 +391,6 @@ pub fn caja_obtener(
     id_movimiento: i64,
 ) -> PyResult<Option<Py<PyDict>>> {
     let fila = db::leer(ruta, |tx| {
-        use rusqlite::OptionalExtension;
         tx.query_row(
             "SELECT id, fecha, hora, tipo, concepto, categoria, importe, usuario, \
              anulado, anulado_por, motivo_anulacion FROM caja_movimientos WHERE id = ?",
