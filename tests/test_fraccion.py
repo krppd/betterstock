@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from math import inf, nextafter
 
 import pytest
 from PyQt6.QtWidgets import QApplication
@@ -31,6 +33,15 @@ from views.ventana_ventas import VentanaVentas
 
 HOY = date(2026, 10, 20)
 PRECIO = 1000.0
+
+
+def test_redondeo_de_fronteras_decimales_y_vecinos_binarios():
+    for parte in (0, 1, 2, 9, 10, 125, 250, 999, 1000, 999999998, 999999999):
+        medio = (parte + .5) / 1000
+        for valor in (medio, nextafter(medio, -inf), nextafter(medio, inf)):
+            for numero in (valor, -valor):
+                esperado = Decimal(str(numero)).quantize(Decimal(".001"), rounding=ROUND_HALF_UP)
+                assert redondear_cantidad(numero) == float(esperado), numero
 
 
 @pytest.fixture(scope="session")

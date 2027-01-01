@@ -16,6 +16,7 @@ from services.excepciones import ErrorNegocio, ErrorValidacion
 from services.gestor_stock import GestorStock
 from services.recuento import ServicioRecuento, normalizar_conteos
 from utils import nucleo
+from utils.formato import es_cantidad, redondear_cantidad
 from views.ventana_recuento import VentanaRecuento
 
 
@@ -77,6 +78,30 @@ def test_validaciones_antes_de_escribir_y_tope_redondeado(inventario):
     assert servicio.aplicar({"B": "999999.9994999999999999"})[0].cantidad == 999999.999
     assert normalizar_conteos(["0,5", "1_2", "-1", "nan", "45e-3", ".0015"]) == [
         (.5, False), (12, False), (None, True), (None, False), (.045, False), (.002, False)]
+
+
+@pytest.mark.parametrize("texto, esperado", [
+    ("0,000499999999999999999999999999999", 0),
+    ("0,000500000000000000000000000000001", .001),
+    ("999999.999499999999999999999", 999999.999),
+    ("1e-1002", 0),
+    pytest.param("1." + "1" * 1200, 1.111, id="fraccion-larga"),
+    ("1_2,3_4_5_5", 12.346),
+    ("໑໒.໓໔໕໕", 12.346),
+    ("\U0001fbf1.\U0001fbf5", 1.5),
+    ("-0e10", 0),
+])
+def test_milesimas_coinciden_en_previa_y_confirmacion(inventario, texto, esperado):
+    stock, servicio = inventario
+    assert es_cantidad(texto)
+    assert redondear_cantidad(texto) == esperado
+    assert normalizar_conteos([texto]) == [(esperado, False)]
+    cambios = servicio.preparar({"A": texto})
+    assert cambios[0].contado == esperado
+    assert stock.buscar_producto("A").stock_actual == 10
+    ajuste, = servicio.aplicar_confirmados(cambios)
+    assert ajuste.cantidad == esperado
+    assert _estado(stock)[0][0] == (esperado, 123)
 
 
 @pytest.mark.parametrize("valor, saldo", [

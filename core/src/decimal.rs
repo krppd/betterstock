@@ -17,38 +17,20 @@ pub(crate) fn digito(caracter: char) -> Option<u8> {
         return Some(caracter as u8 - b'0');
     }
     let codigo = u32::from(caracter);
-    const BLOQUES: [(u32, u32); 21] = [
-        (0x0660, 0x0669),
-        (0x06F0, 0x06F9),
-        (0x07C0, 0x07C9),
-        (0x0966, 0x096F),
-        (0x09E6, 0x09EF),
-        (0x0A66, 0x0A6F),
-        (0x0AE6, 0x0AEF),
-        (0x0B66, 0x0B6F),
-        (0x0BE6, 0x0BEF),
-        (0x0C66, 0x0C6F),
-        (0x0CE6, 0x0CEF),
-        (0x0D66, 0x0D6F),
-        (0x0DE6, 0x0DEF),
-        (0x0E50, 0x0E59),
-        (0x0ED0, 0x0ED9),
-        (0x0F20, 0x0F29),
-        (0x1040, 0x1049),
-        (0x1090, 0x1099),
-        (0x17E0, 0x17E9),
-        (0x1810, 0x1819),
-        (0xFF10, 0xFF19),
+    const CEROS: &[u32] = &[
+        0x660, 0x6f0, 0x7c0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xde6,
+        0xe50, 0xed0, 0xf20, 0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0x1a80, 0x1a90,
+        0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620, 0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50, 0xabf0,
+        0xff10, 0x104a0, 0x10d30, 0x10d40, 0x11066, 0x110f0, 0x11136, 0x111d0, 0x112f0, 0x11450,
+        0x114d0, 0x11650, 0x116c0, 0x116d0, 0x116da, 0x11730, 0x118e0, 0x11950, 0x11bf0, 0x11c50,
+        0x11d50, 0x11da0, 0x11f50, 0x16130, 0x16a60, 0x16ac0, 0x16b50, 0x16d70, 0x1ccf0, 0x1d7ce,
+        0x1d7d8, 0x1d7e2, 0x1d7ec, 0x1d7f6, 0x1e140, 0x1e2f0, 0x1e4f0, 0x1e5f1, 0x1e950, 0x1fbf0,
     ];
-    for (inicio, fin) in BLOQUES {
-        if (inicio..=fin).contains(&codigo) {
-            return Some((codigo - inicio) as u8);
-        }
-    }
-    if (0x1D7CE..=0x1D7FF).contains(&codigo) {
-        return Some(((codigo - 0x1D7CE) % 10) as u8);
-    }
-    None
+    let indice = CEROS
+        .partition_point(|&cero| cero <= codigo)
+        .checked_sub(1)?;
+    let valor = codigo - CEROS[indice];
+    (valor < 10).then_some(valor as u8)
 }
 
 fn normalizar(mut negativo: bool, mut digitos: Vec<u8>, mut exponente: i64) -> Decimal {
@@ -159,9 +141,6 @@ impl Decimal {
             resultado.extend(std::iter::repeat_n(0, cambio as usize));
         } else {
             let division = (-cambio) as usize;
-            if division > 1000 {
-                return Some(vec![0]);
-            }
             if division > self.digitos.len() {
                 return Some(vec![0]);
             }
@@ -243,9 +222,6 @@ impl Decimal {
     pub fn cuantizar_f64(&self, decimales: u32) -> Option<f64> {
         if self.es_cero() {
             return Some(0.0);
-        }
-        if self.exponente.abs() > 1000 {
-            return None;
         }
         let texto = self.cuantizar_texto(decimales)?;
         if texto.bytes().filter(u8::is_ascii_digit).count() > 28 {
