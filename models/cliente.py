@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Self
 
 from models.entidad import Entidad
+from utils import nucleo
 
 
 class Cliente(Entidad):
@@ -15,16 +16,22 @@ class Cliente(Entidad):
                  activo: bool = True, codigo: int | None = None,
                  doc_tipo: int = 99, doc_nro: str = "", cond_iva: int = 5,
                  email: str = "") -> None:
-        if not nombre.strip():
-            raise ValueError("El nombre del cliente es obligatorio.")
-        self._codigo = codigo
-        self._nombre = nombre.strip()
-        self._telefono = telefono.strip()
-        self._activo = bool(activo)
-        self._doc_tipo = int(doc_tipo) if int(doc_tipo) in (80, 86, 96, 99) else 99
-        self._doc_nro = str(doc_nro or "").strip()
-        self._cond_iva = int(cond_iva) if int(cond_iva) in (1, 4, 5, 6) else 5
-        self._email = str(email or "").strip()
+        datos = nucleo.nativo.cliente_normalizar({
+            "nombre": nombre, "telefono": telefono, "activo": activo,
+            "codigo": codigo, "doc_tipo": doc_tipo, "doc_nro": doc_nro,
+            "cond_iva": cond_iva, "email": email, "desde_fila": False,
+        })
+        self._aplicar_nativo(datos)
+
+    def _aplicar_nativo(self, datos: dict) -> None:
+        self._codigo = datos["codigo"]
+        self._nombre = datos["nombre"]
+        self._telefono = datos["telefono"]
+        self._activo = bool(datos["activo"])
+        self._doc_tipo = int(datos["doc_tipo"])
+        self._doc_nro = datos["doc_nro"]
+        self._cond_iva = int(datos["cond_iva"])
+        self._email = datos["email"]
 
     @property
     def codigo(self) -> int | None:
@@ -86,21 +93,18 @@ class Cliente(Entidad):
         return cliente
 
     def _cargar_fila(self, datos: dict[str, str]) -> None:
-        codigo_texto = datos.get("codigo") or ""
-        self._codigo = int(codigo_texto) if codigo_texto.isdigit() else None
-        self._nombre = str(datos.get("nombre") or "").strip()
-        if not self._nombre:
-            raise ValueError("El nombre del cliente es obligatorio.")
-        self._telefono = str(datos.get("telefono") or "").strip()
-        self._activo = (datos.get("activo") or "1") == "1"
-        self._doc_tipo = self._a_entero(datos.get("doc_tipo"), 99)
-        if self._doc_tipo not in (80, 86, 96, 99):
-            self._doc_tipo = 99
-        self._doc_nro = str(datos.get("doc_nro") or "").strip()
-        self._cond_iva = self._a_entero(datos.get("cond_iva"), 5)
-        if self._cond_iva not in (1, 4, 5, 6):
-            self._cond_iva = 5
-        self._email = str(datos.get("email") or "").strip()
+        normalizado = nucleo.nativo.cliente_normalizar({
+            "nombre": datos.get("nombre") or "",
+            "telefono": datos.get("telefono") or "",
+            "activo": datos.get("activo"),
+            "codigo": datos.get("codigo"),
+            "doc_tipo": datos.get("doc_tipo"),
+            "doc_nro": datos.get("doc_nro"),
+            "cond_iva": datos.get("cond_iva"),
+            "email": datos.get("email"),
+            "desde_fila": True,
+        })
+        self._aplicar_nativo(normalizado)
 
     def __str__(self) -> str:
         return self._nombre
