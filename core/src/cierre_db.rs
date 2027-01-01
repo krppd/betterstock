@@ -326,7 +326,7 @@ pub fn cierre_registrar(
         }
         let declarado_cents = centavos_declarados(efectivo_declarado)?;
         let resultado = arqueo_db::calcular_en_transaccion(
-            tx, fecha_iso, fecha_iso, None, false,
+            tx, fecha_iso, fecha_iso, None, false, true,
         )?;
         let total_cents: i128 = resultado.medios.values().sum();
         let efectivo_cents = resultado.medios.get("efectivo").copied().unwrap_or(0);
@@ -522,6 +522,7 @@ pub fn turno_arqueo(
             &hasta,
             Some(&intervalo),
             turno.fondo_inicial > 0.0,
+            false,
         )?;
         let salida = if turno_dto.is_some() {
             None
@@ -593,6 +594,7 @@ pub fn turno_cerrar(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>) -> Py
             &hasta,
             Some(&intervalo),
             turno.fondo_inicial > 0.0,
+            true,
         )?;
         let total_cents: i128 = resultado.medios.values().sum();
         let efectivo_cents = resultado.medios.get("efectivo").copied().unwrap_or(0);

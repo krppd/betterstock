@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from datetime import date, datetime
 from types import SimpleNamespace
 
@@ -132,7 +133,7 @@ def _crear_venta_efectivo(ventas: VentaRepositorio, fecha: date, hora: str, tota
 def test_importe_invalido_no_deja_un_movimiento_confirmado(servicio_caja, base, importe):
     with pytest.raises(ErrorCaja):
         servicio_caja.registrar("ingreso", "Cambio", importe, fecha=HOY)
-    with sqlite3.connect(base) as db:
+    with closing(sqlite3.connect(base)) as db:
         assert db.execute("SELECT * FROM caja_movimientos").fetchall() == []
     with pytest.raises(ValueError):
         CajaMovimiento(HOY, "10:00:00", "ingreso", "Cambio", importe)
@@ -175,6 +176,57 @@ def test_declaracion_y_diferencia_usan_los_mismos_centavos(
         assert registro.efectivo_esperado == 0
         assert registro.declarado == registro.diferencia == registro.sobrante == centavos
         assert registro.faltante == 0
+
+
+@pytest.mark.parametrize("fallo", [
+    "UPDATE ventas SET pagos = 'P1:{'",
+    "UPDATE ventas SET detalle = 'J1:['",
+    "UPDATE ventas SET total = 1e999",
+    "UPDATE caja_movimientos SET importe = 'ilegible'",
+    "UPDATE caja_movimientos SET tipo = 'desconocido'",
+    "UPDATE devoluciones SET total = 'ilegible'",
+    "UPDATE devoluciones SET total = 1e999",
+    "UPDATE devoluciones SET venta_id = 999",
+    "ALTER TABLE devoluciones RENAME TO devoluciones_ausentes",
+])
+@pytest.mark.parametrize("cual", ["dia", "turno"])
+def test_no_confirma_un_arqueo_incompleto(
+        base, servicio_caja, servicio_turnos, servicio_cierre, ventas, reloj, cual, fallo):
+    turno = servicio_turnos.abrir(10, "caja")
+    _crear_venta_efectivo(ventas, HOY, "10:01:00", 20)
+    servicio_caja.registrar("ingreso", "Cambio", 7, fecha=HOY, hora="10:02:00")
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute("INSERT INTO devoluciones(venta_id,fecha,hora,total) VALUES(1,?,'10:03:00',3)",
+                   (HOY.isoformat(),))
+    assert servicio_cierre.arqueo(HOY).efectivo_esperado == 24
+    assert servicio_turnos.arqueo().efectivo_esperado == 34
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute(fallo)
+        anterior = db.execute("SELECT * FROM turnos").fetchall()
+    if cual == "dia":
+        with pytest.raises(ErrorCierre):
+            servicio_cierre.cerrar(HOY, 24)
+    else:
+        with pytest.raises(ErrorTurno):
+            servicio_turnos.cerrar(34, "caja", "vendedor")
+    assert servicio_turnos.abierto().id_turno == turno.id_turno
+    assert not servicio_cierre.ya_cerrado(HOY)
+    assert servicio_cierre.ultimo_backup is None
+    with closing(sqlite3.connect(base)) as db:
+        assert db.execute("SELECT * FROM turnos").fetchall() == anterior
+
+
+def test_un_dato_ilegible_ajeno_al_turno_no_impide_su_cierre(
+        base, servicio_turnos, ventas, reloj):
+    servicio_turnos.abrir(10, "caja")
+    _crear_venta_efectivo(ventas, HOY, "10:01:00", 20)
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute("INSERT INTO ventas(fecha,hora,total,detalle) VALUES(?, '09:59:59', 50, 'J1:[')",
+                   (HOY.isoformat(),))
+        db.execute("INSERT INTO ventas(fecha,hora,total,detalle,estado)"
+                   " VALUES(?, '10:02:00', 50, 'J1:[', 'anulada')", (HOY.isoformat(),))
+    turno = servicio_turnos.cerrar(30, "caja", "vendedor")
+    assert turno.cerrado and turno.efectivo_esperado == 30 and turno.diferencia == 0
 
 
 def test_egreso_descuenta_el_efectivo(servicio_cierre, servicio_caja, ventas):

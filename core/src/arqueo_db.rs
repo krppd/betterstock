@@ -1,8 +1,9 @@
 use crate::arqueo;
 use crate::db;
 use crate::decimal;
-use crate::dinero::redondear;
+use crate::dinero::centavos_validos;
 use crate::errores::Error;
+use crate::modelo::validar_movimiento_caja;
 use crate::venta_dominio::{self, CamposVenta, Pago, Venta};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -108,6 +109,7 @@ fn leer_ventas(
     desde_iso: &str,
     hasta_iso: &str,
     intervalo: Option<&Intervalo>,
+    cerrar: bool,
 ) -> Result<Vec<(bool, f64, Vec<Pago>)>, Error> {
     let sql = "SELECT id, fecha, hora, total, detalle, descuento_global, recargo, \
         monto_recibido, vuelto, estado, medio_pago, datos_pago, usuario, cliente, pagos \
@@ -119,17 +121,34 @@ fn leer_ventas(
     let mut salida = Vec::new();
     for fila in filas {
         let valores = fila.map_err(db::error_sqlite)?;
-        let Ok(venta) = venta_desde_valores(&valores) else {
-            continue;
-        };
-        if venta.anulada() {
-            continue;
-        }
-        if let Some(intervalo) = intervalo
-            && !intervalo.contiene(&venta.fecha, &venta.hora)
+        if valor_texto(&valores[9])
+            .map_err(Error::Validacion)?
+            .as_deref()
+            == Some("anulada")
         {
             continue;
         }
+        if let Some(intervalo) = intervalo
+            && !intervalo.contiene(
+                &valor_texto(&valores[1])
+                    .map_err(Error::Validacion)?
+                    .unwrap_or_default(),
+                &valor_texto(&valores[2])
+                    .map_err(Error::Validacion)?
+                    .unwrap_or_default(),
+            )
+        {
+            continue;
+        }
+        let venta = match venta_desde_valores(&valores) {
+            Ok(venta) if centavos_validos(venta.total).is_some() => venta,
+            _ if cerrar => {
+                return Err(Error::Validacion(
+                    "No se puede cerrar: hay una venta ilegible.".to_string(),
+                ));
+            }
+            _ => continue,
+        };
         let pagos = if venta.pagos.is_empty() {
             Vec::new()
         } else {
@@ -150,6 +169,7 @@ fn leer_caja(
     desde_iso: &str,
     hasta_iso: &str,
     intervalo: Option<&Intervalo>,
+    cerrar: bool,
 ) -> Result<Vec<(String, f64, String, String)>, Error> {
     let sql = "SELECT fecha, hora, tipo, concepto, categoria, importe, anulado \
         FROM caja_movimientos WHERE fecha BETWEEN ? AND ? ORDER BY id";
@@ -169,48 +189,62 @@ fn leer_caja(
         if anulado {
             continue;
         }
-        let fecha = valor_texto(&valores[0])
-            .unwrap_or_default()
-            .unwrap_or_default();
-        let hora = valor_texto(&valores[1])
-            .unwrap_or_default()
-            .unwrap_or_default();
+        let texto = |i: usize| {
+            valor_texto(&valores[i])
+                .map(Option::unwrap_or_default)
+                .map_err(Error::Validacion)
+        };
         if let Some(intervalo) = intervalo
-            && !intervalo.contiene(&fecha, &hora)
+            && !intervalo.contiene(&texto(0)?, &texto(1)?)
         {
             continue;
         }
-        let tipo = valor_texto(&valores[2])
-            .unwrap_or_default()
-            .unwrap_or_default();
-        if tipo != "ingreso" && tipo != "egreso" {
-            continue;
-        }
-        let concepto = valor_texto(&valores[3])
-            .unwrap_or_default()
-            .unwrap_or_default();
-        let concepto = concepto.trim();
-        if concepto.is_empty() {
-            continue;
-        }
-        let categoria = valor_texto(&valores[4])
-            .unwrap_or_default()
-            .unwrap_or_default();
-        let Some(importe) = valor_f64(&valores[5]) else {
-            continue;
+        let tipo = texto(2)?;
+        let concepto = texto(3)?;
+        let categoria = texto(4)?;
+        let importe = valor_f64(&valores[5]).unwrap_or(f64::NAN);
+        let importe = match validar_movimiento_caja(&tipo, &concepto, importe) {
+            Ok(importe) => importe,
+            Err(error) if cerrar => return Err(Error::Validacion(error)),
+            Err(_) => continue,
         };
-        if !importe.is_finite() || importe <= 0.0 {
-            continue;
-        }
-        let importe = redondear(importe, 2);
         salida.push((
             tipo,
             importe,
             categoria.trim().case_fold().collect::<String>(),
-            concepto.case_fold().collect::<String>(),
+            concepto.trim().case_fold().collect::<String>(),
         ));
     }
     Ok(salida)
+}
+
+fn devolucion_desde_valores(
+    valores: &[Value],
+    intervalo: Option<&Intervalo>,
+) -> Result<Option<DevolucionDetalle>, String> {
+    let fecha = valor_texto(&valores[0])?
+        .filter(|texto| crate::fecha::parse_iso(texto).is_some())
+        .ok_or("fecha de devolución inválida")?;
+    let hora = valor_texto(&valores[1])?.unwrap_or_default();
+    if intervalo.is_some_and(|periodo| !periodo.contiene(&fecha, &hora)) {
+        return Ok(None);
+    }
+    if valores[5] == Value::Null {
+        return Err("devolución sin venta".to_string());
+    }
+    let total = valor_f64(&valores[2])
+        .filter(|n| *n >= 0.0 && centavos_validos(*n).is_some())
+        .ok_or("total de devolución inválido")?;
+    let medio = valor_texto(&valores[3])?.unwrap_or_default();
+    let mut importes = Vec::new();
+    if medio == "mixto" {
+        for pago in venta_dominio::leer_pagos(&valor_texto(&valores[4])?.unwrap_or_default())? {
+            if pago.medio == "efectivo" {
+                importes.push(pago.importe);
+            }
+        }
+    }
+    Ok(Some((fecha, hora, total, medio, importes)))
 }
 
 fn leer_devoluciones_detalle(
@@ -221,94 +255,31 @@ fn leer_devoluciones_detalle(
 ) -> DevolucionesDetalleLectura {
     let mut salida = Vec::new();
     let preparar = tx.prepare(
-        "SELECT d.fecha, d.hora, d.total, v.medio_pago, v.pagos \
-         FROM devoluciones d JOIN ventas v ON v.id = d.venta_id \
+        "SELECT d.fecha, d.hora, d.total, v.medio_pago, v.pagos, v.id \
+         FROM devoluciones d LEFT JOIN ventas v ON v.id = d.venta_id \
          WHERE d.anulada = 0 AND d.fecha BETWEEN ? AND ?",
     );
     let mut sentencia = match preparar {
         Ok(sentencia) => sentencia,
         Err(error) => return (salida, Some(error.to_string())),
     };
-    let filas = match sentencia.query_map([desde_iso, hasta_iso], |fila| fila_valores(fila, 5)) {
+    let filas = match sentencia.query_map([desde_iso, hasta_iso], |fila| fila_valores(fila, 6)) {
         Ok(filas) => filas,
         Err(error) => return (salida, Some(error.to_string())),
     };
+    let mut advertencia = None;
     for fila in filas {
         let valores = match fila {
             Ok(valores) => valores,
             Err(error) => return (salida, Some(error.to_string())),
         };
-        let fecha = match valor_texto(&valores[0]) {
-            Ok(Some(texto)) if crate::fecha::parse_iso(&texto).is_some() => texto,
-            Ok(None) | Ok(Some(_)) | Err(_) => {
-                if intervalo.is_some() {
-                    continue;
-                }
-                return (salida, Some("fecha de devolución inválida".to_string()));
-            }
-        };
-        let hora = match valor_texto(&valores[1]) {
-            Ok(Some(texto)) => texto,
-            Ok(None) => String::new(),
-            Err(error) => {
-                if intervalo.is_some() {
-                    continue;
-                }
-                return (salida, Some(error));
-            }
-        };
-        if let Some(intervalo) = intervalo
-            && !intervalo.contiene(&fecha, &hora)
-        {
-            continue;
+        match devolucion_desde_valores(&valores, intervalo) {
+            Ok(Some(detalle)) => salida.push(detalle),
+            Ok(None) => {}
+            Err(error) => advertencia = Some(error),
         }
-        let Some(total) = valor_f64(&valores[2]) else {
-            if intervalo.is_some() {
-                continue;
-            }
-            return (salida, Some("total de devolución inválido".to_string()));
-        };
-        let medio = match valor_texto(&valores[3]) {
-            Ok(Some(texto)) => texto,
-            Ok(None) => String::new(),
-            Err(error) => {
-                if intervalo.is_some() {
-                    continue;
-                }
-                return (salida, Some(error));
-            }
-        };
-        let mut importes = Vec::new();
-        if medio == "mixto" {
-            let pagos_texto = match valor_texto(&valores[4]) {
-                Ok(Some(texto)) => texto,
-                Ok(None) => String::new(),
-                Err(error) => {
-                    if intervalo.is_some() {
-                        continue;
-                    }
-                    return (salida, Some(error));
-                }
-            };
-            match venta_dominio::leer_pagos(&pagos_texto) {
-                Ok(pagos) => {
-                    for pago in pagos {
-                        if pago.medio == "efectivo" {
-                            importes.push(pago.importe);
-                        }
-                    }
-                }
-                Err(error) => {
-                    if intervalo.is_some() {
-                        continue;
-                    }
-                    return (salida, Some(error));
-                }
-            }
-        }
-        salida.push((fecha, hora, total, medio, importes));
     }
-    (salida, None)
+    (salida, advertencia)
 }
 
 fn leer_devoluciones(
@@ -342,8 +313,9 @@ pub fn calcular_en_transaccion(
     hasta_iso: &str,
     intervalo: Option<&Intervalo>,
     con_fondo: bool,
+    cerrar: bool,
 ) -> Result<ResultadoPeriodo, Error> {
-    let ventas = leer_ventas(tx, desde_iso, hasta_iso, intervalo)?;
+    let ventas = leer_ventas(tx, desde_iso, hasta_iso, intervalo, cerrar)?;
     let cantidad_ventas = ventas.len();
     let mut pagos: Vec<(String, f64)> = Vec::new();
     for (pagos_vacios, total, pagos_venta) in ventas {
@@ -355,13 +327,13 @@ pub fn calcular_en_transaccion(
             }
         }
     }
-    let caja = leer_caja(tx, desde_iso, hasta_iso, intervalo)?;
-    let (reintegros_detalle, advertencia) =
-        leer_devoluciones_detalle(tx, desde_iso, hasta_iso, intervalo);
-    let reintegros: Vec<DevolucionFila> = reintegros_detalle
-        .into_iter()
-        .map(|(_, _, total, medio, importes)| (total, medio, importes))
-        .collect();
+    let caja = leer_caja(tx, desde_iso, hasta_iso, intervalo, cerrar)?;
+    let (reintegros, advertencia) = leer_devoluciones(tx, desde_iso, hasta_iso, intervalo);
+    if cerrar && let Some(error) = &advertencia {
+        return Err(Error::Validacion(format!(
+            "No se pueden conciliar las devoluciones: {error}"
+        )));
+    }
     let (medios, efectivo, egresos, ingresos, devoluciones) =
         arqueo::calcular(pagos, caja, reintegros, con_fondo);
     Ok(ResultadoPeriodo {
@@ -400,7 +372,14 @@ pub fn arqueo_periodo(
 ) -> PyResult<Py<PyDict>> {
     let intervalo = intervalo_de(intervalo);
     let resultado = db::leer(ruta, |tx| {
-        calcular_en_transaccion(tx, desde_iso, hasta_iso, intervalo.as_ref(), con_fondo)
+        calcular_en_transaccion(
+            tx,
+            desde_iso,
+            hasta_iso,
+            intervalo.as_ref(),
+            con_fondo,
+            false,
+        )
     })
     .map_err(|error| error.a_pyerr(py))?;
     let salida = PyDict::new(py);
