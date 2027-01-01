@@ -6,6 +6,7 @@ from typing import Self
 
 from models.cierre import ResumenMedios
 from models.entidad import Entidad
+from utils import nucleo
 
 FORMATO_FECHA = "%d/%m/%Y"
 
@@ -17,9 +18,10 @@ class IntervaloTurno:
     incluir_fin: bool
 
     def contiene(self, fecha: date, hora: str) -> bool:
-        punto = (fecha, hora)
-        return bool(hora) and self.inicio <= punto and (
-            punto <= self.fin if self.incluir_fin else punto < self.fin)
+        return bool(nucleo.nativo.turno_intervalo_contiene(
+            self.inicio[0].isoformat(), self.inicio[1],
+            self.fin[0].isoformat(), self.fin[1], self.incluir_fin,
+            fecha.isoformat(), hora))
 
 
 class Turno(Entidad):
@@ -54,24 +56,30 @@ class Turno(Entidad):
         estado: str = ESTADO_ABIERTO,
         id_turno: int | None = None,
     ) -> None:
+        normalizado = nucleo.nativo.turno_normalizar(
+            hora_apertura, usuario_apertura, float(fondo_inicial),
+            hora_cierre, usuario_cierre, int(cantidad_ventas),
+            float(total_esperado), float(efectivo_esperado),
+            float(declarado), float(diferencia), float(sobrante),
+            float(faltante), medios, notas, estado)
         self._id_turno = id_turno
         self._fecha_apertura = fecha_apertura
-        self._hora_apertura = hora_apertura
-        self._usuario_apertura = usuario_apertura.strip()
-        self._fondo_inicial = round(float(fondo_inicial), 2)
+        self._hora_apertura = normalizado["hora_apertura"]
+        self._usuario_apertura = normalizado["usuario_apertura"]
+        self._fondo_inicial = normalizado["fondo_inicial"]
         self._fecha_cierre = fecha_cierre
-        self._hora_cierre = hora_cierre
-        self._usuario_cierre = usuario_cierre.strip()
-        self._cantidad_ventas = int(cantidad_ventas)
-        self._total_esperado = round(float(total_esperado), 2)
-        self._efectivo_esperado = round(float(efectivo_esperado), 2)
-        self._declarado = round(float(declarado), 2)
-        self._diferencia = round(float(diferencia), 2)
-        self._sobrante = round(float(sobrante), 2)
-        self._faltante = round(float(faltante), 2)
-        self._medios = medios
-        self._notas = notas.strip()
-        self._estado = estado
+        self._hora_cierre = normalizado["hora_cierre"]
+        self._usuario_cierre = normalizado["usuario_cierre"]
+        self._cantidad_ventas = normalizado["cantidad_ventas"]
+        self._total_esperado = normalizado["total_esperado"]
+        self._efectivo_esperado = normalizado["efectivo_esperado"]
+        self._declarado = normalizado["declarado"]
+        self._diferencia = normalizado["diferencia"]
+        self._sobrante = normalizado["sobrante"]
+        self._faltante = normalizado["faltante"]
+        self._medios = normalizado["medios"]
+        self._notas = normalizado["notas"]
+        self._estado = normalizado["estado"]
 
     @property
     def id_turno(self) -> int | None:
@@ -159,7 +167,7 @@ class Turno(Entidad):
 
     @property
     def cuadra(self) -> bool:
-        return abs(self._diferencia) < 0.01
+        return bool(nucleo.nativo.cierre_cuadra(self._diferencia))
 
     @property
     def apertura_texto(self) -> str:
@@ -172,13 +180,16 @@ class Turno(Entidad):
         return f"{self._fecha_cierre.strftime(FORMATO_FECHA)} {self._hora_cierre[:5]}"
 
     def intervalo(self, ahora: datetime) -> IntervaloTurno:
-        inicio = self.fecha_apertura, self.hora_apertura
-        if self.cerrado and self.fecha_cierre is not None:
-            return IntervaloTurno(inicio, (self.fecha_cierre, self.hora_cierre), False)
-        fin = ahora.date(), ahora.strftime("%H:%M:%S")
-        if ahora.date() <= self.fecha_apertura:
-            fin = self.fecha_apertura, "23:59:59"
-        return IntervaloTurno(inicio, fin, True)
+        inicio_fecha, inicio_hora, fin_fecha, fin_hora, incluir_fin = (
+            nucleo.nativo.turno_intervalo(
+                self.fecha_apertura.isoformat(), self.hora_apertura,
+                self.fecha_cierre.isoformat() if self.fecha_cierre else None,
+                self.hora_cierre, self.cerrado,
+                ahora.date().isoformat(), ahora.strftime("%H:%M:%S")))
+        return IntervaloTurno(
+            (date.fromisoformat(inicio_fecha), inicio_hora),
+            (date.fromisoformat(fin_fecha), fin_hora),
+            incluir_fin)
 
     def asignar_id(self, id_turno: int) -> None:
         if self._id_turno is not None:
@@ -187,18 +198,21 @@ class Turno(Entidad):
 
     def cerrar(self, momento: datetime, usuario: str, arqueo: ArqueoTurno,
                declarado: float, diferencia: float, notas: str = "") -> None:
+        declarado, diferencia, sobrante, faltante, usuario, notas = (
+            nucleo.nativo.turno_cierre_normalizar(
+                float(declarado), float(diferencia), usuario, notas))
         self._fecha_cierre = momento.date()
         self._hora_cierre = momento.strftime("%H:%M:%S")
-        self._usuario_cierre = usuario.strip()
+        self._usuario_cierre = usuario
         self._cantidad_ventas = arqueo.cantidad_ventas
         self._total_esperado = arqueo.total_esperado
         self._efectivo_esperado = arqueo.efectivo_esperado
-        self._declarado = round(float(declarado), 2)
-        self._diferencia = round(float(diferencia), 2)
-        self._sobrante = max(self._diferencia, 0.0)
-        self._faltante = max(-self._diferencia, 0.0)
+        self._declarado = declarado
+        self._diferencia = diferencia
+        self._sobrante = sobrante
+        self._faltante = faltante
         self._medios = arqueo.medios_texto()
-        self._notas = notas.strip()
+        self._notas = notas
         self._estado = self.ESTADO_CERRADO
 
     def to_dict(self) -> dict[str, str]:
@@ -270,11 +284,13 @@ class ArqueoTurno:
 
     @property
     def efectivo_esperado(self) -> float:
-        return round(self.turno.fondo_inicial + self.efectivo_ventas, 2)
+        return float(nucleo.nativo.dinero_redondear(
+            self.turno.fondo_inicial + self.efectivo_ventas))
 
     @property
     def total_esperado(self) -> float:
-        return round(self.turno.fondo_inicial + self.esperado_por_medio.total(), 2)
+        return float(nucleo.nativo.dinero_redondear(
+            self.turno.fondo_inicial + self.esperado_por_medio.total()))
 
     def medios_texto(self) -> str:
         return ";".join(

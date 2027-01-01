@@ -7,6 +7,7 @@ from decimal import Decimal
 from models.entidad import Entidad
 from models.medio_pago import MEDIOS, es_fiado, nombre_de
 from models.venta_registrada import VentaRegistrada
+from utils import nucleo
 from utils.formato import a_decimal
 
 FORMATO_FECHA = "%d/%m/%Y"
@@ -96,7 +97,7 @@ class Cierre:
 
     @property
     def cuadra(self) -> bool:
-        return abs(self.diferencia) < 0.01
+        return bool(nucleo.nativo.cierre_cuadra(self.diferencia))
 
 
 class CierreRegistrado(Entidad):
@@ -168,7 +169,7 @@ class CierreRegistrado(Entidad):
 
     @property
     def cuadra(self) -> bool:
-        return abs(self._diferencia) < 0.01
+        return bool(nucleo.nativo.cierre_cuadra(self._diferencia))
 
     @classmethod
     def desde_cierre(cls, cierre: Cierre, usuario: str = "") -> CierreRegistrado:

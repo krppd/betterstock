@@ -4,6 +4,7 @@ from datetime import date, datetime
 from typing import Self
 
 from models.entidad import Entidad
+from utils import nucleo
 
 
 class CajaMovimiento(Entidad):
@@ -30,24 +31,23 @@ class CajaMovimiento(Entidad):
         motivo_anulacion: str = "",
         id_movimiento: int | None = None,
     ) -> None:
-        if tipo not in self.TIPOS:
-            raise ValueError(f"Tipo de movimiento inválido: {tipo!r}")
-        if not str(concepto).strip():
-            raise ValueError("El concepto es obligatorio.")
-        if importe <= 0:
-            raise ValueError("El importe debe ser mayor a cero.")
-
+        (
+            hora, tipo, concepto, importe, categoria, usuario,
+            anulado_por, motivo_anulacion,
+        ) = nucleo.nativo.caja_movimiento_normalizar(
+            hora or datetime.now().strftime("%H:%M:%S"), tipo, concepto,
+            float(importe), categoria, usuario, anulado_por, motivo_anulacion)
         self._id_movimiento = id_movimiento
         self._fecha = fecha
-        self._hora = (hora or datetime.now().strftime("%H:%M:%S")).strip()
+        self._hora = hora
         self._tipo = tipo
-        self._concepto = str(concepto).strip()
-        self._categoria = str(categoria).strip()
-        self._importe = round(float(importe), 2)
-        self._usuario = str(usuario).strip()
+        self._concepto = concepto
+        self._categoria = categoria
+        self._importe = importe
+        self._usuario = usuario
         self._anulado = bool(anulado)
-        self._anulado_por = str(anulado_por).strip()
-        self._motivo_anulacion = str(motivo_anulacion).strip()
+        self._anulado_por = anulado_por
+        self._motivo_anulacion = motivo_anulacion
 
     @property
     def id_movimiento(self) -> int | None:

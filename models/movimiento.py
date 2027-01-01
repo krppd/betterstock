@@ -5,7 +5,8 @@ from datetime import date, datetime
 from typing import ClassVar, Self
 
 from models.entidad import Entidad
-from utils.formato import cantidad_a_texto, formatear_cantidad, redondear_cantidad
+from utils import nucleo
+from utils.formato import cantidad_a_texto, formatear_cantidad
 
 
 MOTIVO_DEVOLUCION_PREFIJO = "Devolución venta"
@@ -65,10 +66,7 @@ class Movimiento(Entidad):
 
     @cantidad.setter
     def cantidad(self, valor: float) -> None:
-        valor = redondear_cantidad(valor)
-        if valor < 0:
-            raise ValueError("La cantidad no puede ser negativa.")
-        self._cantidad = valor
+        self._cantidad = float(nucleo.nativo.movimiento_cantidad(float(valor)))
 
     @property
     def motivo(self) -> str:
@@ -137,18 +135,21 @@ class MovimientoEntrada(Movimiento):
     TIPO = "Entrada"
 
     def aplicar_a(self, stock_actual: float) -> float:
-        return redondear_cantidad(stock_actual + self.cantidad)
+        return float(nucleo.nativo.movimiento_aplicar(
+            self.TIPO, float(stock_actual), float(self.cantidad)))
 
 
 class MovimientoSalida(Movimiento):
     TIPO = "Salida"
 
     def aplicar_a(self, stock_actual: float) -> float:
-        return max(0.0, redondear_cantidad(stock_actual - self.cantidad))
+        return float(nucleo.nativo.movimiento_aplicar(
+            self.TIPO, float(stock_actual), float(self.cantidad)))
 
 
 class MovimientoAjuste(Movimiento):
     TIPO = "Ajuste"
 
     def aplicar_a(self, stock_actual: float) -> float:
-        return self.cantidad
+        return float(nucleo.nativo.movimiento_aplicar(
+            self.TIPO, float(stock_actual), float(self.cantidad)))

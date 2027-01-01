@@ -13,6 +13,7 @@ mod errores;
 mod estadisticas;
 mod fecha;
 mod identificador;
+mod modelo;
 mod prefs;
 mod py_util;
 mod recuento;
@@ -102,5 +103,14 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(venta_modelo::venta_pagos_resumen, m)?)?;
     m.add_function(wrap_pyfunction!(venta_modelo::venta_requiere_cuenta, m)?)?;
     m.add_function(wrap_pyfunction!(venta_modelo::venta_pago_unico, m)?)?;
+    m.add_function(wrap_pyfunction!(modelo::caja_movimiento_normalizar, m)?)?;
+    m.add_function(wrap_pyfunction!(modelo::movimiento_cantidad, m)?)?;
+    m.add_function(wrap_pyfunction!(modelo::turno_normalizar, m)?)?;
+    m.add_function(wrap_pyfunction!(modelo::turno_cierre_normalizar, m)?)?;
+    m.add_function(wrap_pyfunction!(modelo::dinero_redondear, m)?)?;
+    m.add_function(wrap_pyfunction!(modelo::cierre_cuadra, m)?)?;
+    m.add_function(wrap_pyfunction!(modelo::movimiento_aplicar, m)?)?;
+    m.add_function(wrap_pyfunction!(modelo::turno_intervalo, m)?)?;
+    m.add_function(wrap_pyfunction!(modelo::turno_intervalo_contiene, m)?)?;
     Ok(())
 }
