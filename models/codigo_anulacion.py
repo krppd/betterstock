@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import hashlib
-import hmac
-import secrets
 from dataclasses import dataclass, field
 from datetime import date
+
+from utils import nucleo
 
 LARGO_CODIGO = 10
 BYTES_SALT = 16
@@ -14,17 +13,15 @@ FORMATO_FECHA = "%d/%m/%Y"
 
 
 def generar_codigo() -> str:
-    return f"{secrets.randbelow(10 ** LARGO_CODIGO):0{LARGO_CODIGO}d}"
+    return nucleo.nativo.codigo_generar_numero()
 
 
 def generar_salt() -> str:
-    return secrets.token_hex(BYTES_SALT)
+    return nucleo.nativo.codigo_generar_sal()
 
 
 def hashear_codigo(codigo: str, salt: str) -> str:
-    return hashlib.pbkdf2_hmac(
-        ALGORITMO, codigo.encode(), bytes.fromhex(salt), ITERACIONES
-    ).hex()
+    return nucleo.nativo.codigo_hashear(codigo, salt)
 
 
 @dataclass
@@ -45,15 +42,5 @@ class CodigoAnulacion:
         return "Activo" if self.activo else "Inactivo"
 
     def verificar(self, codigo: str) -> bool:
-        if not self.activo:
-            return False
-        if not codigo or not self.hash_codigo or not self.salt:
-            return False
-        try:
-            sal = bytes.fromhex(self.salt)
-        except ValueError:
-            return False
-        calculado = hashlib.pbkdf2_hmac(
-            ALGORITMO, codigo.encode(), sal, ITERACIONES
-        ).hex()
-        return hmac.compare_digest(calculado, self.hash_codigo)
+        return bool(nucleo.nativo.codigo_verificar(
+            codigo or "", self.hash_codigo, self.salt, self.activo))
