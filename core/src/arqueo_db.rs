@@ -1,7 +1,7 @@
 use crate::arqueo;
 use crate::db;
 use crate::decimal;
-use crate::dinero::centavos_validos;
+use crate::dinero::{centavos_validos, desde_centavos, importe_fuera_de_rango};
 use crate::errores::Error;
 use crate::modelo::validar_movimiento_caja;
 use crate::venta_dominio::{self, CamposVenta, Pago, Venta};
@@ -301,7 +301,7 @@ pub struct ResultadoPeriodo {
     pub efectivo: i128,
     pub egresos: f64,
     pub ingresos: f64,
-    pub total: f64,
+    pub total: i128,
     pub cantidad_ventas: usize,
     pub devoluciones: f64,
     pub advertencia: Option<String>,
@@ -335,13 +335,18 @@ pub fn calcular_en_transaccion(
         )));
     }
     let (medios, efectivo, egresos, ingresos, devoluciones) =
-        arqueo::calcular(pagos, caja, reintegros, con_fondo);
+        arqueo::calcular(pagos, caja, reintegros, con_fondo)?;
+    let total = medios
+        .values()
+        .copied()
+        .try_fold(0i128, i128::checked_add)
+        .ok_or_else(importe_fuera_de_rango)?;
     Ok(ResultadoPeriodo {
         medios,
         efectivo,
         egresos,
         ingresos,
-        total: devoluciones,
+        total,
         cantidad_ventas,
         devoluciones,
         advertencia,
@@ -391,7 +396,7 @@ pub fn arqueo_periodo(
     salida.set_item("efectivo", resultado.efectivo)?;
     salida.set_item("egresos", resultado.egresos)?;
     salida.set_item("ingresos", resultado.ingresos)?;
-    salida.set_item("total", resultado.total)?;
+    salida.set_item("total", desde_centavos(resultado.total))?;
     salida.set_item("cantidad_ventas", resultado.cantidad_ventas as i64)?;
     salida.set_item("devoluciones", resultado.devoluciones)?;
     salida.set_item("advertencia", resultado.advertencia)?;

@@ -229,6 +229,35 @@ def test_un_dato_ilegible_ajeno_al_turno_no_impide_su_cierre(
     assert turno.cerrado and turno.efectivo_esperado == 30 and turno.diferencia == 0
 
 
+@pytest.mark.parametrize("medios", [("efectivo", "efectivo"), ("efectivo", "transferencia")])
+def test_el_desborde_del_arqueo_no_confirma_totales_truncados(
+        base, servicio_cierre, servicio_turnos, reloj, medios):
+    servicio_turnos.abrir(0, "caja")
+    with closing(sqlite3.connect(base)) as db, db:
+        db.executemany("INSERT INTO ventas(fecha,hora,total,medio_pago) VALUES(?, '11:00:00', 1e36, ?)",
+                       [(HOY.isoformat(), medio) for medio in medios])
+    with pytest.raises(ErrorCierre, match="importe|total"):
+        servicio_cierre.cerrar(HOY, 0)
+    with pytest.raises(ErrorTurno, match="importe|total"):
+        servicio_turnos.cerrar(0, "caja", "vendedor")
+    assert not servicio_cierre.ya_cerrado(HOY)
+    assert servicio_turnos.abierto().id_turno == 1
+
+
+@pytest.mark.parametrize("fuente", ["fondo", "egreso"])
+def test_el_desborde_de_la_diferencia_de_turno_no_pisa_la_apertura(
+        base, servicio_caja, servicio_turnos, reloj, fuente):
+    turno = servicio_turnos.abrir(1e36 if fuente == "fondo" else 0, "caja")
+    servicio_caja.registrar("ingreso" if fuente == "fondo" else "egreso", "Varios", 1e36, fecha=HOY)
+    with closing(sqlite3.connect(base)) as db:
+        antes = db.execute("SELECT * FROM turnos").fetchall()
+    with pytest.raises(ErrorTurno, match="importe|total"):
+        servicio_turnos.cerrar(1e36, "caja", "vendedor")
+    assert servicio_turnos.abierto().id_turno == turno.id_turno
+    with closing(sqlite3.connect(base)) as db:
+        assert db.execute("SELECT * FROM turnos").fetchall() == antes
+
+
 def test_egreso_descuenta_el_efectivo(servicio_cierre, servicio_caja, ventas):
     _crear_venta_efectivo(ventas, HOY, "10:00:00", 1000.0)
 

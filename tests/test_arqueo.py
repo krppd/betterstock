@@ -1,3 +1,5 @@
+import sqlite3
+from contextlib import closing
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -68,3 +70,18 @@ def test_turno_nocturno_aplica_los_mismos_limites_a_caja_y_ventas(motor, tmp_pat
     resumen = turnos.arqueo(turno)
     assert resumen.cantidad_ventas == 2
     assert resumen.efectivo_esperado == 66
+
+
+def test_total_del_periodo_incluye_otros_medios_y_descuenta_devoluciones(tmp_path):
+    base = tmp_path / "caja.db"
+    ventas = VentaRepositorio(base)
+    ventas.agregar(VentaRegistrada(DIA, "09:00:00", 40, [], medio_pago="efectivo"))
+    ventas.agregar(VentaRegistrada(DIA, "09:00:05", 70, [], medio_pago="transferencia"))
+    ServicioCaja(CajaMovimientoRepositorio(base)).registrar("egreso", "Compra", 5, fecha=DIA)
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute("INSERT INTO devoluciones(venta_id,fecha,hora,total) VALUES(1,?,'12:00:00',10)",
+                   (DIA.isoformat(),))
+    periodo = nucleo.nativo.arqueo_periodo(str(base), DIA.isoformat(), DIA.isoformat())
+    assert periodo["total"] == 95
+    assert periodo["devoluciones"] == 10
+    assert periodo["medios"] == {"efectivo": 2500, "transferencia": 7000}

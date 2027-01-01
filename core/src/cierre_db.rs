@@ -1,7 +1,7 @@
 use crate::arqueo_db::{self, Intervalo, ResultadoPeriodo};
 use crate::db;
 use crate::decimal;
-use crate::dinero::{centavos, centavos_validos, desde_centavos, redondear};
+use crate::dinero::{centavos_validos, desde_centavos, importe_fuera_de_rango, redondear};
 use crate::errores::Error;
 use crate::fecha;
 use crate::py_util::python_str_valor;
@@ -160,9 +160,31 @@ fn centavos_declarados(importe: f64) -> Result<i128, Error> {
         .ok_or_else(|| Error::Validacion("El efectivo declarado no es válido.".to_string()))
 }
 
+fn saldos(
+    resultado: &ResultadoPeriodo,
+    fondo: f64,
+    declarado: i128,
+) -> Result<(f64, f64, f64), Error> {
+    let fondo = centavos_validos(fondo).ok_or_else(importe_fuera_de_rango)?;
+    let total = fondo
+        .checked_add(resultado.total)
+        .ok_or_else(importe_fuera_de_rango)?;
+    let efectivo = fondo
+        .checked_add(resultado.medios.get("efectivo").copied().unwrap_or(0))
+        .ok_or_else(importe_fuera_de_rango)?;
+    let diferencia = declarado
+        .checked_sub(efectivo)
+        .ok_or_else(importe_fuera_de_rango)?;
+    Ok((
+        desde_centavos(total),
+        desde_centavos(efectivo),
+        desde_centavos(diferencia),
+    ))
+}
+
 fn formatear_importe(cents: i128) -> String {
     let negativo = cents < 0;
-    let absoluto = cents.abs();
+    let absoluto = cents.unsigned_abs();
     format!(
         "{}{}.{:02}",
         if negativo { "-" } else { "" },
@@ -328,12 +350,8 @@ pub fn cierre_registrar(
         let resultado = arqueo_db::calcular_en_transaccion(
             tx, fecha_iso, fecha_iso, None, false, true,
         )?;
-        let total_cents: i128 = resultado.medios.values().sum();
-        let efectivo_cents = resultado.medios.get("efectivo").copied().unwrap_or(0);
-        let total_esperado = desde_centavos(total_cents);
-        let efectivo_esperado = desde_centavos(efectivo_cents);
-        let diff_cents = declarado_cents - efectivo_cents;
-        let diferencia = desde_centavos(diff_cents);
+        let (total_esperado, efectivo_esperado, diferencia) =
+            saldos(&resultado, 0.0, declarado_cents)?;
         let sobrante = diferencia.max(0.0);
         let faltante = (-diferencia).max(0.0);
         let notas_limpias = notas.trim();
@@ -596,13 +614,8 @@ pub fn turno_cerrar(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>) -> Py
             turno.fondo_inicial > 0.0,
             true,
         )?;
-        let total_cents: i128 = resultado.medios.values().sum();
-        let efectivo_cents = resultado.medios.get("efectivo").copied().unwrap_or(0);
-        let fondo_cents = centavos(turno.fondo_inicial);
-        let total_esperado = desde_centavos(fondo_cents + total_cents);
-        let efectivo_esperado = desde_centavos(fondo_cents + efectivo_cents);
-        let diff_cents = declarado_cents - (fondo_cents + efectivo_cents);
-        let diferencia = desde_centavos(diff_cents);
+        let (total_esperado, efectivo_esperado, diferencia) =
+            saldos(&resultado, turno.fondo_inicial, declarado_cents)?;
         let sobrante = diferencia.max(0.0);
         let faltante = (-diferencia).max(0.0);
         let medios = medios_texto(&resultado.medios);

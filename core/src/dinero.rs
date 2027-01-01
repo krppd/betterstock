@@ -1,4 +1,5 @@
 use crate::decimal;
+use crate::errores::Error;
 
 pub fn redondear(n: f64, decimales: u8) -> f64 {
     if !n.is_finite() {
@@ -11,6 +12,10 @@ pub fn redondear(n: f64, decimales: u8) -> f64 {
 
 pub fn centavos_validos(n: f64) -> Option<i128> {
     decimal::parse_finito(&n.to_string(), false)?.a_i128_escalado(2)
+}
+
+pub fn importe_fuera_de_rango() -> Error {
+    Error::Validacion("El importe total está fuera del rango permitido.".to_string())
 }
 
 pub fn centavos(n: f64) -> i128 {
