@@ -4,6 +4,7 @@ use pyo3::prelude::*;
 
 mod arqueo;
 mod cantidades;
+mod decimal;
 mod devoluciones;
 mod dinero;
 mod errores;
