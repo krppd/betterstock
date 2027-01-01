@@ -38,7 +38,10 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fecha::fecha_restar_dias, m)?)?;
     m.add_function(wrap_pyfunction!(fecha::fecha_periodo_anterior, m)?)?;
     m.add_function(wrap_pyfunction!(cantidades::redondear, m)?)?;
+    m.add_function(wrap_pyfunction!(cantidades::redondear_texto_py, m)?)?;
+    m.add_function(wrap_pyfunction!(cantidades::es_cantidad_py, m)?)?;
     m.add_function(wrap_pyfunction!(cantidades::stock_conteos_en_milesimas, m)?)?;
+    m.add_function(wrap_pyfunction!(recuento::stock_conteos_normalizar, m)?)?;
     m.add_function(wrap_pyfunction!(recuento::stock_recuento_diferencia, m)?)?;
     m.add_function(wrap_pyfunction!(recuento::stock_recuento_preparar, m)?)?;
     m.add_function(wrap_pyfunction!(recuento::stock_recuento_aplicar, m)?)?;

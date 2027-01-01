@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from datetime import date, datetime
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from utils import nucleo
@@ -77,24 +77,11 @@ def _agrupar_miles(enteros: str) -> str:
 
 
 def redondear_cantidad(valor: int | float | Decimal | str | None) -> float:
-    if valor is None:
+    if valor is None or isinstance(valor, bool):
         return 0.0
-    if type(valor) is float and nucleo.nativo:
-        return nucleo.nativo.cantidad_redondear(valor)
-    if isinstance(valor, Decimal):
-        numero = valor
-    else:
-        try:
-            numero = Decimal(str(valor).strip().replace(",", "."))
-        except (InvalidOperation, ValueError, ArithmeticError):
-            return 0.0
-    if not numero.is_finite():
-        return 0.0
-    try:
-        redondeado = numero.quantize(MILESIMA, rounding=ROUND_HALF_UP)
-    except (InvalidOperation, ValueError, ArithmeticError):
-        return 0.0
-    return float(redondeado)
+    if type(valor) is float:
+        return float(nucleo.nativo.cantidad_redondear(valor))
+    return float(nucleo.nativo.cantidad_redondear_texto(str(valor)))
 
 
 def cantidad_a_texto(valor: int | float | Decimal | str | None) -> str:
@@ -112,20 +99,9 @@ def es_cantidad(valor: object) -> bool:
     texto = str(valor).strip().replace(",", ".")
     if not texto:
         return False
-    try:
-        numero = Decimal(texto)
-    except (InvalidOperation, ValueError, ArithmeticError):
-        return False
-    return numero.is_finite() and numero >= 0
+    return bool(nucleo.nativo.cantidad_es_valida(texto))
 
 
 def parsear_fecha(valor: object) -> date | None:
-    texto = str(valor or "").strip()
-    if not texto:
-        return None
-    for formato in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y"):
-        try:
-            return datetime.strptime(texto, formato).date()
-        except ValueError:
-            continue
-    return None
+    iso = nucleo.nativo.fecha_parsear(str(valor or ""))
+    return date.fromisoformat(iso) if iso else None

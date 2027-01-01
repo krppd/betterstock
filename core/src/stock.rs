@@ -1,8 +1,10 @@
 use crate::cantidades::{redondear, stock_fila};
 use crate::errores::{error_negocio, error_validacion, excepcion, sqlite_integridad};
+use crate::{cantidades, decimal};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
+use rusqlite::types::ValueRef;
 
 const SALDO_MAXIMO: f64 = 999_999.999;
 const ERROR_TOPE: &str = "El stock actual no puede superar 999.999,999 unidades.";
@@ -65,7 +67,7 @@ pub fn stock_movimientos_aplicar(
     let mut ids = Vec::with_capacity(movimientos.len());
     let mut faltantes = Vec::new();
     for (codigo, cantidad) in movimientos {
-        let cantidad = redondear(py, cantidad)?;
+        let cantidad = redondear(cantidad);
         if cantidad <= 0.0 {
             return Err(error_validacion(py, "La cantidad debe ser mayor a 0."));
         }
@@ -89,10 +91,10 @@ pub fn stock_movimientos_aplicar(
             if cantidad > actual {
                 return Err(limite_stock(py));
             }
-            let resto = redondear(py, actual - cantidad)?;
+            let resto = redondear(actual - cantidad);
             if resto > 0.0 { resto } else { 0.0 }
         } else {
-            redondear(py, actual + cantidad)?
+            redondear(actual + cantidad)
         };
         if !saldo.is_finite() {
             return Err(PyValueError::new_err(
@@ -186,7 +188,7 @@ pub fn stock_movimiento_registrar(
             "Se requiere una transacción de escritura activa.",
         ));
     }
-    let cantidad = redondear(py, cantidad)?;
+    let cantidad = redondear(cantidad);
     if cantidad < 0.0 {
         return Err(error_validacion(py, "La cantidad no puede ser negativa."));
     }
@@ -210,10 +212,10 @@ pub fn stock_movimiento_registrar(
                 if cantidad > actual {
                     return Err(limite_stock(py));
                 }
-                let resto = redondear(py, actual - cantidad)?;
+                let resto = redondear(actual - cantidad);
                 if resto > 0.0 { resto } else { 0.0 }
             } else {
-                redondear(py, actual + cantidad)?
+                redondear(actual + cantidad)
             }
         }
         _ => return Err(tipo_desconocido(py, tipo)),
@@ -247,4 +249,17 @@ pub fn stock_movimiento_registrar(
         ));
     }
     insercion.getattr("lastrowid")?.extract()
+}
+
+pub fn stock_fila_sqlite(valor: ValueRef<'_>) -> f64 {
+    let numero = match valor {
+        ValueRef::Null | ValueRef::Blob(_) => 0.0,
+        ValueRef::Text(bytes) => {
+            let texto = std::str::from_utf8(bytes).unwrap_or("");
+            decimal::parse_f64(texto.trim(), false).unwrap_or(0.0)
+        }
+        ValueRef::Integer(valor) => valor as f64,
+        ValueRef::Real(valor) => valor,
+    };
+    cantidades::redondear_valor(numero.max(0.0))
 }

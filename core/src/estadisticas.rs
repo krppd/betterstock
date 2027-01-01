@@ -53,7 +53,7 @@ pub fn estadisticas_calcular(
             suma.agregar(renglon.2);
             productos.agregar(renglon);
         }
-        unidades += cantidades::redondear(py, suma.total())?;
+        unidades += cantidades::redondear(suma.total());
     }
     for (importe, items) in devoluciones {
         total = redondear(py, total - importe, 2)?.max(0.0);

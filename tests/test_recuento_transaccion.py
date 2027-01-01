@@ -192,18 +192,22 @@ def test_previa_solo_lectura_y_fallo_del_nucleo_sin_reintento(inventario, monkey
     antes = _estado(stock)
     llamadas = []
 
-    def escritura(db, *_):
-        llamadas.append(db.in_transaction)
-        db.execute("UPDATE productos SET stock_actual=0")
-        return None
+    def preparar(ruta, entradas):
+        llamadas.append((ruta, entradas))
+        raise sqlite3.OperationalError("lectura fallida")
+
+    def aplicar(ruta, entradas, *_):
+        llamadas.append((ruta, entradas))
+        raise TypeError("aplicación fallida")
 
     monkeypatch.setattr(nucleo, "nativo", SimpleNamespace(
-        stock_recuento_preparar=escritura, stock_recuento_aplicar=escritura))
+        stock_recuento_preparar=preparar, stock_recuento_aplicar=aplicar))
     with pytest.raises(ErrorNegocio) as error:
         servicio.preparar({"B": 1})
     assert isinstance(error.value.__cause__, sqlite3.OperationalError)
     with pytest.raises(ErrorNegocio) as error:
         servicio.aplicar({"B": 1})
     assert isinstance(error.value.__cause__, TypeError)
-    assert llamadas == [True, True]
+    assert llamadas == [(str(stock.base), [("B", "1")]),
+                        (str(stock.base), [("B", "1")])]
     assert _estado(stock) == antes
