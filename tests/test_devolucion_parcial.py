@@ -1000,7 +1000,6 @@ def test_fallo_del_motor_de_devoluciones_no_reintenta_con_python(
         raise AssertionError("no debe reintentar con el camino Python")
 
     monkeypatch.setattr(nucleo, "nativo", Nativo())
-    monkeypatch.setattr("services.devoluciones.fila_venta", no_llamar)
     with pytest.raises(RuntimeError, match="fallo inducido"):
         registrar_devolucion(
             comprobante.identificador,

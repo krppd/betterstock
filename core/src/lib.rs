@@ -140,6 +140,10 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m
     )?)?;
     m.add_function(wrap_pyfunction!(devoluciones::devolucion_registrar, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        devoluciones::devolucion_cantidades_devueltas,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimientos_aplicar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimiento_registrar, m)?)?;
     m.add_function(wrap_pyfunction!(ventas_db::venta_interpretar_codigo, m)?)?;
