@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import date
 
 import pytest
@@ -75,6 +77,16 @@ def test_no_sobrescribe_la_copia_del_dia(tmp_path):
     assert len(servicio.listar()) == 2
 
 
+def test_generaciones_simultaneas_conservan_cada_copia(tmp_path):
+    servicio = _servicio(tmp_path)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        tareas = [pool.submit(servicio.generar) for _ in range(8)]
+        copias = {t.result() for t in tareas}
+    assert len(copias) == 8
+    assert set(servicio.listar()) == copias
+    assert all(_filas(ruta) == [("Bebidas",)] for ruta in copias)
+
+
 def test_listar_ordena_de_mas_nuevo_a_mas_viejo(tmp_path):
     servicio = _servicio(tmp_path)
     copias = [servicio.generar() for _ in range(3)]
@@ -138,6 +150,70 @@ def test_restaurar_rechaza_una_copia_corrupta_sin_tocar_la_base(tmp_path):
 
     assert _filas(base) == [("Bebidas",)]
     assert not (base.with_name(base.name + ".restaurando")).exists()
+
+
+@pytest.mark.parametrize("esquema", ["", "CREATE TABLE ajena(nombre TEXT)",
+                                    "CREATE TABLE productos(ajeno TEXT)"])
+def test_una_base_vacia_o_ajena_no_reemplaza_los_datos(tmp_path, esquema):
+    servicio = _servicio(tmp_path)
+    origen = tmp_path / "ajena.db"
+    with closing(sqlite3.connect(origen)) as db:
+        db.executescript(esquema)
+    with pytest.raises(ErrorBackup):
+        servicio.restaurar(origen)
+    assert _filas(servicio.ruta_db) == [("Bebidas",)]
+    assert servicio.listar() == []
+
+
+def test_restaurar_incluye_solo_los_cambios_confirmados_del_wal(tmp_path):
+    servicio = _servicio(tmp_path)
+    origen = servicio.generar()
+    with closing(sqlite3.connect(origen)) as db:
+        assert db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        db.execute("INSERT INTO categorias(nombre) VALUES ('Café')")
+        db.execute("INSERT INTO cuenta_movimientos(fecha, cliente, tipo, importe) "
+                   "VALUES ('2024-02-29', '12', 'cargo', 19.75)")
+        db.commit()
+        db.execute("INSERT INTO categorias(nombre) VALUES ('Pendiente')")
+        servicio.restaurar(origen)
+        db.rollback()
+    assert _filas(servicio.ruta_db) == [("Bebidas",), ("Café",)]
+    with closing(sqlite3.connect(servicio.ruta_db)) as restaurada:
+        assert restaurada.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert restaurada.execute("SELECT cliente, tipo, importe FROM cuenta_movimientos").fetchall() == [
+            ("12", "cargo", 19.75)]
+    previa, = [ruta for ruta in servicio.listar() if ruta != origen]
+    assert _filas(previa) == [("Bebidas",)]
+    assert _filas(origen) == _filas(servicio.ruta_db)
+
+
+def test_restaurar_respeta_un_escritor_activo_y_no_pierde_su_transaccion(tmp_path):
+    servicio = _servicio(tmp_path)
+    origen = servicio.generar()
+    with closing(sqlite3.connect(servicio.ruta_db)) as db:
+        db.execute("INSERT INTO categorias(nombre) VALUES ('Ferretería')")
+        with pytest.raises(ErrorBackup):
+            servicio.restaurar(origen)
+        assert db.in_transaction
+        db.commit()
+    assert _filas(servicio.ruta_db) == [("Bebidas",), ("Ferretería",)]
+    assert _filas(origen) == [("Bebidas",)]
+
+
+def test_no_restaura_si_no_puede_resguardar_la_base_actual(tmp_path):
+    servicio = _servicio(tmp_path)
+    origen = servicio.generar()
+    with closing(sqlite3.connect(servicio.ruta_db)) as db, db:
+        db.execute("INSERT INTO categorias(nombre) VALUES ('Panadería')")
+    bloqueado = ServicioBackup(servicio.ruta_db, directorio=origen)
+    with pytest.raises(ErrorBackup, match="respaldar"):
+        bloqueado.restaurar(origen)
+    with pytest.raises(ErrorBackup):
+        servicio.restaurar(servicio.ruta_db)
+    assert _filas(servicio.ruta_db) == [("Bebidas",), ("Panadería",)]
+    assert _filas(origen) == [("Bebidas",)]
 
 
 def test_restaurar_falla_si_la_copia_no_existe(tmp_path):

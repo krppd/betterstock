@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-import shutil
 import warnings
 from datetime import datetime
 from pathlib import Path
@@ -45,10 +43,13 @@ class ServicioBackup:
         return self._directorio if self._directorio is not None else OUTPUT_DIR / NOMBRE_CARPETA
 
     def generar(self) -> Path:
-        destino = self._nombre_disponible()
-        destino.parent.mkdir(parents=True, exist_ok=True)
         if not self._ruta_db.is_file():
             raise ErrorBackup(f"No se encontró la base de datos en {self._ruta_db}.")
+        try:
+            self.directorio_backups().mkdir(parents=True, exist_ok=True)
+            destino = self._reservar_copia()
+        except OSError as error:
+            raise ErrorBackup(f"No se pudo copiar la base de datos: {error}") from error
         try:
             nucleo.nativo.backup_generar(str(self._ruta_db), str(destino))
         except Exception as error:
@@ -82,6 +83,8 @@ class ServicioBackup:
         origen = Path(origen)
         if not origen.is_file():
             raise ErrorBackup(f"No se encontró la copia {origen}.")
+        if self._ruta_db.is_file() and origen.samefile(self._ruta_db):
+            raise ErrorBackup("La copia y la base actual son el mismo archivo.")
         try:
             nucleo.nativo.backup_validar(str(origen))
         except Exception as error:
@@ -99,42 +102,33 @@ class ServicioBackup:
                 raise ErrorBackup(
                     f"No se pudo respaldar la base actual, se aborta la restauración: {error}"
                 ) from error
-        destino = self._ruta_db
-        destino.parent.mkdir(parents=True, exist_ok=True)
-        temporal = destino.with_name(destino.name + ".restaurando")
-        temporal.unlink(missing_ok=True)
         try:
-            shutil.copy2(origen, temporal)
-            os.replace(temporal, destino)
-        except OSError as error:
-            temporal.unlink(missing_ok=True)
+            self._ruta_db.parent.mkdir(parents=True, exist_ok=True)
+            nucleo.nativo.backup_generar(str(origen), str(self._ruta_db))
+        except Exception as error:
             raise ErrorBackup(f"No se pudo restaurar la copia: {error}") from error
-        for auxiliar in self._auxiliares(destino):
-            auxiliar.unlink(missing_ok=True)
 
     def total(self) -> int:
         return len(self.listar())
 
-    @staticmethod
-    def _auxiliares(destino: Path) -> list[Path]:
-        return [Path(f"{destino}-wal"), Path(f"{destino}-shm")]
-
     def _avisar_copia(self, ruta: Path) -> None:
         return
 
-    def _nombre_disponible(self) -> Path:
+    def _reservar_copia(self) -> Path:
         carpeta = self.directorio_backups()
         momento = datetime.now()
         base = f"{PREFIJO}{momento:%Y%m%d}"
-        if not (carpeta / f"{base}{SUFIJO}").exists():
-            return carpeta / f"{base}{SUFIJO}"
-        con_hora = carpeta / f"{base}_{momento:%H%M%S}{SUFIJO}"
-        if not con_hora.exists():
-            return con_hora
-        numero = 2
-        while (carpeta / f"{base}_{momento:%H%M%S}_{numero}{SUFIJO}").exists():
-            numero += 1
-        return carpeta / f"{base}_{momento:%H%M%S}_{numero}{SUFIJO}"
+        con_hora = f"{base}_{momento:%H%M%S}"
+        nombre = base
+        numero = 1
+        while True:
+            destino = carpeta / f"{nombre}{SUFIJO}"
+            try:
+                destino.touch(exist_ok=False)
+                return destino
+            except FileExistsError:
+                nombre = con_hora if numero == 1 else f"{con_hora}_{numero}"
+                numero += 1
 
 
 def tamano_legible(ruta: Path) -> str:
