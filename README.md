@@ -14,7 +14,7 @@ This is the free, MIT-licensed edition. Fixes and improvements are developed her
 - **Cash Register**: Shift opening and closing, cash inflows/outflows, reconciliation between expected and counted balances, and automatic local backup upon closing.
 - **Customers**: Customer profiles with name, phone, tax condition, and billing details. Store credit (Fiados) and current accounts are not available in this edition; historical records remain stored and readable, while new fiado sales or account changes are blocked. Those features belong to BetterStock Mensual.
 - **Statistics & Reports**: A 30-day dashboard with sales, orders, average ticket, units sold, and best-selling products (with today, current month, and previous month views), plus stock valuation and a movement history you can filter.
-- **CSV Import & Local Backups**: Bulk product import via CSV and on-demand database backups stored on the local machine.
+- **Local Backups**: On-demand database backups stored on the local machine.
 - **Ticket Printing**: Print receipts with the default system printer. If printing fails, the sale is still recorded (direct ESC/POS thermal printer drivers are not included in this repository).
 - **Single Administrator**: Includes one administrator account created on first run, with password management.
 
@@ -75,7 +75,7 @@ betterstock/
 ├── core/               Rust/PyO3 native core (bst_core), built with Maturin
 ├── models/             Domain entities (Producto, Movimiento, Usuario, Venta, Comercio) and CUIT/CUIL validation
 ├── repositories/       SQLite persistence and schema migrations
-├── services/           Business logic, CSV import, statistics, and ticket printing
+├── services/           Business logic, statistics, and ticket printing
 ├── views/              UI windows and dialogs
 ├── utils/              Shared formatting helpers
 ├── ui/

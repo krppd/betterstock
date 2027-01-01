@@ -9,9 +9,7 @@ mod dinero;
 mod errores;
 mod estadisticas;
 mod identificador;
-mod importador;
 mod recuento;
-mod secciones;
 mod stock;
 mod ventas;
 
@@ -27,28 +25,6 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m
     )?)?;
     m.add_function(wrap_pyfunction!(identificador::identificador_tipo, m)?)?;
-    m.add_function(wrap_pyfunction!(importador::importador_normalizar, m)?)?;
-    m.add_function(wrap_pyfunction!(importador::importador_parsear_precio, m)?)?;
-    m.add_function(wrap_pyfunction!(
-        importador::importador_delimitadores_conteos,
-        m
-    )?)?;
-    m.add_function(wrap_pyfunction!(
-        importador::importador_coincidir_columnas,
-        m
-    )?)?;
-    m.add_function(wrap_pyfunction!(
-        secciones::importador_es_fila_de_encabezados,
-        m
-    )?)?;
-    m.add_function(wrap_pyfunction!(
-        secciones::importador_es_fila_separadora,
-        m
-    )?)?;
-    m.add_function(wrap_pyfunction!(
-        secciones::importador_detectar_secciones,
-        m
-    )?)?;
     m.add_function(wrap_pyfunction!(cantidades::redondear, m)?)?;
     m.add_function(wrap_pyfunction!(cantidades::stock_conteos_en_milesimas, m)?)?;
     m.add_function(wrap_pyfunction!(recuento::stock_recuento_diferencia, m)?)?;

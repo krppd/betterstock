@@ -381,28 +381,20 @@ def test_alerta_relee_dashboard_y_productos_sin_reabrir_un_aviso_descartado(prin
     assert activo.contenido._filas[0].critico
 
 
-def test_alerta_refleja_importacion_y_deshacer(principal, tmp_path, monkeypatch):
-    from services.backup import ServicioBackup
-    from views.importador_productos import ImportadorProductos
+def test_alerta_refleja_alta_y_baja_de_producto(principal):
+    from models.producto import Producto
 
-    monkeypatch.setattr(ServicioBackup, "directorio_backups", lambda _: tmp_path / "backups")
     principal.abrir_productos()
     QApplication.processEvents()
-    servicio = principal._paginas.currentWidget()._obtener_servicio_importacion()
-    archivo = tmp_path / "catalogo.csv"
-    archivo.write_text("Codigo;Nombre;Precio\nA1;Azucar;150\n", encoding="utf8")
-    asistente = ImportadorProductos(servicio, parent=principal)
-    asistente.cargar_archivo(archivo)
-    asistente.siguiente()
-    asistente.siguiente()
-    asistente.importar()
+    stock = principal._gestor_stock
+    stock.guardar_producto(Producto(
+        codigo="A1", nombre="Azucar", precio_venta=150, stock_actual=0, stock_minimo=1))
     QApplication.processEvents()
     item, = principal._host_avisos().cola.items
     assert item.contenido._filas[0].nombre == "Azucar"
-    assert servicio.deshacer()
+    stock.repositorio_productos.eliminar("A1")
     QApplication.processEvents()
     assert principal._aviso_stock_id is None
-    asistente.deleteLater()
 
 
 def test_recuento_dispara_alerta_sin_cambiar_de_pagina(principal, monkeypatch):

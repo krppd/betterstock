@@ -15,10 +15,8 @@ from qfluentwidgets import (
 from models.movimiento import MovimientoEntrada
 from models.producto import Producto
 from models.usuario import Usuario
-from repositories.importacion_repositorio import ImportacionRepositorio
 from services.excepciones import ErrorNegocio
 from services.gestor_stock import GestorStock
-from services.importador.servicio import ServicioImportacion
 from ui.estilos import ROJO_TEXTO, escala
 from ui.generated.productos_ui import Ui_Form as Ui_ProductosForm
 from utils.formato import formatear_cantidad, formatear_dinero
@@ -48,7 +46,6 @@ class VentanaProductos(QWidget, VentanaBase):
         self._admin = Usuario.es_admin(permiso)
         self.formulario: FormularioProducto | None = None
         self._productos_mostrados: list[Producto] = []
-        self._servicio_importacion: ServicioImportacion | None = None
         self.ui = Ui_ProductosForm()
         self.ui.setupUi(self)
         self.ui.txtBuscar.setAccessibleName("Buscar productos")
@@ -218,15 +215,6 @@ class VentanaProductos(QWidget, VentanaBase):
         dialogo.exec()
         dialogo.deleteLater()
         self.cargar_datos()
-
-    def _obtener_servicio_importacion(self) -> ServicioImportacion:
-        if self._servicio_importacion is None:
-            repositorio = self._gestor_stock.repositorio_productos
-            self._servicio_importacion = ServicioImportacion(
-                repositorio,
-                ImportacionRepositorio(repositorio.ruta_archivo),
-            )
-        return self._servicio_importacion
 
     def reponer_stock(self) -> None:
         if not self._puede_editar():
