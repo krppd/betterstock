@@ -5,17 +5,17 @@
 [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=krppd_betterstock&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=krppd_betterstock)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16724/badge)](https://www.bestpractices.dev/es/projects/16724/passing)
 
-BetterStock is a point-of-sale and stock control app for small shops. It runs on the shop's own computer: no server, no online account, no license activation, and no internet needed to sell. Products, sales, customers, the cash register and backups live in a local SQLite database, and passwords are stored as bcrypt hashes.
+BetterStock is a point-of-sale and stock control app for small shops built with Python, PyQt6, and a Rust core (`bst_core`). It runs on the shop's own computer: no server, no online account, no license activation, and no internet needed to sell. Products, sales, customers, the cash register and backups live in a local SQLite database, and passwords are stored as bcrypt hashes.
 
 This is the free, MIT-licensed edition. Fixes and improvements are developed here first and then shared with the paid edition, which adds extra tools and is available at [betterstock.tech](https://betterstock.tech).
 
 ## Features
 
 - **Inventory**: Manage products with cost price, sale price, minimum stock alerts, categories, and stock counts. Search by barcode or name.
-- **Point of Sale**: Barcode scanner or keyboard input, payments in cash, Mercado Pago, or bank transfer, split payments, discounts, and sale cancellations authorized via supervisor code.
+- **Point of Sale**: Barcode scanner or keyboard input, payments by cash, bank transfer, or manually recorded Mercado Pago, discounts, and sale cancellations authorized via supervisor code.
 - **Cash Register**: Shift opening and closing, cash inflows/outflows, reconciliation between expected and counted balances, and automatic local backup upon closing.
-- **Customers**: Customer profiles with name, phone, tax condition, and billing details. Store credit (Fiados) and current accounts moved to BetterStock Mensual: this edition keeps historical records readable but does not allow new fiado sales or changes to those accounts.
-- **Statistics & Reports**: Daily sales, average ticket, units sold, and best-selling products over the last 12 months, plus stock valuation and a movement history you can filter.
+- **Customers**: Customer profiles with name, phone, tax condition, and billing details. Store credit (Fiados) and current accounts are not available in this edition; historical records remain stored and readable, while new fiado sales or account changes are blocked. Those features belong to BetterStock Mensual.
+- **Statistics & Reports**: A 30-day dashboard with sales, orders, average ticket, units sold, and best-selling products (with today, current month, and previous month views), plus stock valuation and a movement history you can filter.
 - **CSV Import & Local Backups**: Bulk product import via CSV and on-demand database backups stored on the local machine.
 - **Ticket Printing**: Print receipts with the default system printer. If printing fails, the sale is still recorded (direct ESC/POS thermal printer drivers are not included in this repository).
 - **Single Administrator**: Includes one administrator account created on first run, with password management.
