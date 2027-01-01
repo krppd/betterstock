@@ -2,20 +2,17 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from pathlib import Path
-import sqlite3
-from sqlite3 import Connection, Error as ErrorSQLite
+from sqlite3 import Connection
 from typing import Iterable
 
-from models.movimiento import MOTIVO_DEVOLUCION_PREFIJO, Movimiento, MovimientoAjuste, MovimientoSalida
-from models.categoria import Categoria
+from models.movimiento import Movimiento, MovimientoAjuste
 from models.producto import Producto
 from repositories.categoria_repositorio import CategoriaRepositorio
 from repositories.movimiento_repositorio import MovimientoRepositorio
-from repositories.producto_repositorio import ProductoRepositorio
-from repositories.sqlite import ruta_db, transaccion_escritura
-from services.excepciones import ErrorNegocio, ErrorValidacion, LimiteStockError, ProductoNoEncontradoError
+from repositories.producto_repositorio import ProductoRepositorio, datos_producto
+from repositories.sqlite import ruta_db
+from services.excepciones import ErrorNegocio
 from utils import nucleo
-from utils.formato import redondear_cantidad
 
 
 class GestorStock:
@@ -62,19 +59,19 @@ class GestorStock:
         return {p.codigo: p for p in self._productos.listar()}
 
     def guardar_producto(self, producto: Producto) -> None:
-        if not producto.codigo.strip() or not producto.nombre.strip():
-            raise ErrorValidacion("El código y el nombre son obligatorios.")
-        producto.validar()
+        nucleo.nativo.validar_producto(datos_producto(producto))
         self._productos.guardar(producto)
 
     def eliminar_producto(self, codigo: str) -> None:
         self._productos.eliminar(codigo)
 
     def productos_criticos(self) -> list[Producto]:
-        return [p for p in self._productos.listar() if p.esta_en_stock_critico()]
+        return [Producto.from_dict(fila) for fila in nucleo.nativo.productos_criticos(
+            str(ruta_db(self.base)))]
 
     def stock_valorizado(self) -> float:
-        return sum(p.valor_stock() for p in self._productos.listar())
+        return float(nucleo.nativo.productos_stock_valorizado(
+            str(ruta_db(self.base))))
 
 
     def listar_categorias(self) -> list[str]:
@@ -87,139 +84,86 @@ class GestorStock:
         Lanza ``ErrorValidacion`` si el nombre está vacío o si ya existe una categoría
         con ese nombre (sin distinguir mayúsculas de minúsculas).
         """
-        nombre = nombre.strip()
-        if not nombre:
-            raise ErrorValidacion("El nombre de la categoría es obligatorio.")
-        if self._categorias.existe(nombre):
-            raise ErrorValidacion(f"Ya existe una categoría llamada '{nombre}'.")
-        self._categorias.agregar(Categoria(nombre))
-        return nombre
+        return nucleo.nativo.categoria_agregar(
+            str(ruta_db(self._categorias.ruta_archivo)), nombre)
 
     def registrar_movimiento(
         self, tipo: str, codigo_producto: str, cantidad: float, fecha: date, motivo: str = "",
         *, conexion: Connection | None = None,
     ) -> Movimiento:
-        cantidad = redondear_cantidad(cantidad)
-        if cantidad <= 0:
-            raise ErrorValidacion("La cantidad debe ser mayor a 0.")
         return self._registrar(tipo, codigo_producto, cantidad, fecha, motivo, conexion)
 
     def aplicar_movimientos_venta(
         self, tipo: str, movimientos: Iterable[tuple[str, float]], fecha: date, motivo: str = "",
-        *, conexion: Connection, continuar_faltantes: bool = False,
+        *, conexion: Connection | None = None, continuar_faltantes: bool = False,
     ) -> tuple[list[int], list[str]]:
-        if not conexion.in_transaction:
-            raise ErrorNegocio("Se requiere una transacción de escritura activa.")
+        if conexion is not None:
+            raise ErrorNegocio(
+                "La operación nativa no comparte una transacción de Python.")
         datos = list(movimientos)
-        if nucleo.nativo:
-            dia = fecha.date() if isinstance(fecha, datetime) else fecha
-            try:
-                return nucleo.nativo.stock_movimientos_aplicar(
-                    conexion, tipo, dia.isoformat(), str(motivo), datos, continuar_faltantes)
-            except ValueError as error:
-                raise ErrorValidacion(str(error)) from error
-            except sqlite3.Error as error:
-                raise ErrorNegocio("No se pudo guardar el movimiento de stock.") from error
-        ids: list[int] = []
-        faltantes: list[str] = []
-        for codigo, cantidad in datos:
-            try:
-                movimiento = self.registrar_movimiento(
-                    tipo, codigo, cantidad, fecha, motivo, conexion=conexion)
-            except ProductoNoEncontradoError:
-                if not continuar_faltantes:
-                    raise
-                faltantes.append(str(codigo))
-            else:
-                if movimiento.id_movimiento is not None:
-                    ids.append(movimiento.id_movimiento)
-        return ids, faltantes
+        dia = fecha.date() if isinstance(fecha, datetime) else fecha
+        return nucleo.nativo.stock_movimientos_aplicar(
+            str(ruta_db(self.base)), tipo, dia.isoformat(), str(motivo),
+            datos, continuar_faltantes)
 
     def registrar_ajuste(
         self, codigo_producto: str, cantidad: float, fecha: date, motivo: str = "",
         *, conexion: Connection | None = None,
     ) -> Movimiento:
-        cantidad = redondear_cantidad(cantidad)
-        if cantidad < 0:
-            raise ErrorValidacion("La cantidad no puede ser negativa.")
-        return self._registrar(MovimientoAjuste.TIPO, codigo_producto, cantidad, fecha, motivo, conexion)
+        return self._registrar(
+            MovimientoAjuste.TIPO, codigo_producto, cantidad, fecha, motivo, conexion)
 
     def _registrar(self, tipo: str, codigo: str, cantidad: float, fecha: date,
                    motivo: str, conexion: Connection | None) -> Movimiento:
-        try:
-            movimiento = Movimiento.crear(tipo, fecha, codigo, cantidad, motivo)
-            if conexion is not None:
-                if not conexion.in_transaction:
-                    raise ErrorNegocio("Se requiere una transacción de escritura activa.")
-                return self._aplicar_nativo(movimiento, conexion)
-            with transaccion_escritura(self.base) as db:
-                movimiento = self._aplicar_nativo(movimiento, db)
-        except ValueError as error:
-            raise ErrorValidacion(str(error)) from error
-        except ErrorSQLite as error:
-            raise ErrorNegocio("No se pudo guardar el movimiento de stock.") from error
+        if conexion is not None:
+            raise ErrorNegocio(
+                "La operación nativa no comparte una transacción de Python.")
+        dia = fecha.date() if isinstance(fecha, datetime) else fecha
+        identificador = nucleo.nativo.stock_movimiento_registrar(
+            str(ruta_db(self.base)), tipo, codigo, float(cantidad),
+            dia.isoformat(), motivo)
+        movimiento = Movimiento.crear(
+            tipo, fecha, codigo, cantidad, motivo, id_movimiento=identificador)
         self._productos.notificar_cambios()
         return movimiento
-
-    def _aplicar_nativo(self, movimiento: Movimiento, conexion: Connection) -> Movimiento:
-        if nucleo.nativo:
-            dia = movimiento.fecha.date() if isinstance(movimiento.fecha, datetime) else movimiento.fecha
-            identificador = nucleo.nativo.stock_movimiento_registrar(
-                conexion, movimiento.tipo, movimiento.codigo_producto,
-                movimiento.cantidad, dia.isoformat(), movimiento.motivo)
-            movimiento.asignar_id(identificador)
-            return movimiento
-        return self._aplicar(movimiento, conexion)
-
-    def _aplicar(self, movimiento: Movimiento, conexion: Connection) -> Movimiento:
-        codigo = movimiento.codigo_producto
-        if isinstance(movimiento, MovimientoAjuste):
-            saldo = movimiento.cantidad
-        else:
-            fila = self._productos.leer_stock(codigo, conexion=conexion)
-            if fila is None:
-                raise ProductoNoEncontradoError(codigo)
-            _, actual = fila
-            if isinstance(movimiento, MovimientoSalida) and movimiento.cantidad > actual:
-                raise LimiteStockError()
-            saldo = movimiento.aplicar_a(actual)
-        self._productos.actualizar_stock(codigo, Producto.validar_stock_actual(saldo), conexion=conexion)
-        return self._movimientos.agregar(movimiento, conexion=conexion)
 
     def listar_movimientos_recientes(self, motivo: str = "") -> list[Movimiento]:
         """Devuelve los movimientos del más nuevo al más viejo.
 
         ``motivo`` filtra por coincidencia exacta o por prefijo si es MOTIVO_DEVOLUCION_PREFIJO.
         """
-        movimientos = list(reversed(self._movimientos.listar()))
-        if motivo:
-            if motivo == MOTIVO_DEVOLUCION_PREFIJO:
-                movimientos = [
-                    m for m in movimientos if m.motivo.startswith(MOTIVO_DEVOLUCION_PREFIJO)
-                ]
-            else:
-                movimientos = [m for m in movimientos if m.motivo == motivo]
+        filas = nucleo.nativo.movimiento_filtrar(
+            str(ruta_db(self._movimientos.ruta_archivo)),
+            None, None, None, motivo or "")
+        movimientos: list[Movimiento] = []
+        for fila in filas:
+            try:
+                movimientos.append(Movimiento.from_dict(fila))
+            except ValueError:
+                continue
         return movimientos
 
     def motivos_de_movimientos(self) -> list[str]:
         """Motivos registrados, sin repetir y ordenados alfabéticamente."""
-        return sorted({
-            m.motivo
-            for m in self._movimientos.listar()
-            if m.motivo and not m.motivo.startswith(MOTIVO_DEVOLUCION_PREFIJO)
-        })
+        return list(nucleo.nativo.movimiento_motivos(
+            str(ruta_db(self._movimientos.ruta_archivo))))
 
     def hay_devoluciones_en_movimientos(self) -> bool:
-        return any(
-            m.motivo.startswith(MOTIVO_DEVOLUCION_PREFIJO)
-            for m in self._movimientos.listar()
-        )
+        return bool(nucleo.nativo.movimiento_hay_devoluciones(
+            str(ruta_db(self._movimientos.ruta_archivo))))
 
     def filtrar_movimientos(
         self, desde: date, hasta: date, tipo: str = TODOS_LOS_TIPOS,
         motivo: str = "",
     ) -> list[Movimiento]:
-        return [
-            m for m in self.listar_movimientos_recientes(motivo)
-            if desde <= m.fecha <= hasta and (tipo == self.TODOS_LOS_TIPOS or m.tipo == tipo)
-        ]
+        tipo_filtro = None if tipo == self.TODOS_LOS_TIPOS else tipo
+        filas = nucleo.nativo.movimiento_filtrar(
+            str(ruta_db(self._movimientos.ruta_archivo)),
+            desde.isoformat(), hasta.isoformat(), tipo_filtro, motivo or "")
+        movimientos: list[Movimiento] = []
+        for fila in filas:
+            try:
+                movimientos.append(Movimiento.from_dict(fila))
+            except ValueError:
+                continue
+        return movimientos

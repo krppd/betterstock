@@ -146,6 +146,8 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimientos_aplicar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimiento_registrar, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas_db::venta_cobrar, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas_db::venta_anular, m)?)?;
     m.add_function(wrap_pyfunction!(ventas_db::venta_interpretar_codigo, m)?)?;
     m.add_function(wrap_pyfunction!(ventas_db::venta_repo_listar, m)?)?;
     m.add_function(wrap_pyfunction!(ventas_db::venta_repo_buscar, m)?)?;

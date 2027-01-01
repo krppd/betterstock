@@ -67,23 +67,34 @@ def test_toda_escritura_del_cobro_es_obligatoria(caja, sentencia, fallo):
     assert ventas.venta.total == 45
 
 
-def test_error_al_confirmar_revierte_incluso_el_comprobante(caja, monkeypatch):
+def test_error_al_confirmar_revierte_incluso_el_comprobante(caja, motor, monkeypatch):
     base, _, ventas, avisos = caja
     anterior = _estado(base)
-    conectar = sqlite3.connect
+    if motor == "rust":
+        with closing(sqlite3.connect(base)) as db, db:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("CREATE TABLE padre_ref(id INTEGER PRIMARY KEY)")
+            db.execute(
+                "CREATE TABLE hijo_ref(padre_id INTEGER REFERENCES padre_ref(id)"
+                " DEFERRABLE INITIALLY DEFERRED)")
+            db.execute(
+                "CREATE TRIGGER fallo AFTER INSERT ON ventas BEGIN"
+                " INSERT INTO hijo_ref(padre_id) VALUES (999); END")
+    else:
+        conectar = sqlite3.connect
 
-    def sin_commit(*args, **kwargs):
-        db = conectar(*args, **kwargs)
+        def sin_commit(*args, **kwargs):
+            db = conectar(*args, **kwargs)
 
-        def autorizar(accion, operacion, *_):
-            if accion == sqlite3.SQLITE_TRANSACTION and operacion == "COMMIT":
-                return sqlite3.SQLITE_DENY
-            return sqlite3.SQLITE_OK
+            def autorizar(accion, operacion, *_):
+                if accion == sqlite3.SQLITE_TRANSACTION and operacion == "COMMIT":
+                    return sqlite3.SQLITE_DENY
+                return sqlite3.SQLITE_OK
 
-        db.set_authorizer(autorizar)
-        return db
+            db.set_authorizer(autorizar)
+            return db
 
-    monkeypatch.setattr(sqlite3, "connect", sin_commit)
+        monkeypatch.setattr(sqlite3, "connect", sin_commit)
     with pytest.raises(ErrorNegocio):
         ventas.cobrar(date.today(), medio_pago=METODO_EFECTIVO)
     assert _estado(base) == anterior
@@ -105,7 +116,7 @@ def test_el_cobro_revalida_el_carrito_antes_de_confirmarlo(caja, cambio):
     assert avisos == []
 
 
-def test_cobro_mixto_usa_una_transaccion_y_avisa_con_la_venta_visible(caja, monkeypatch):
+def test_cobro_mixto_usa_una_transaccion_y_avisa_con_la_venta_visible(caja, motor, monkeypatch):
     base, _, ventas, avisos = caja
     trazas = []
     conectar = sqlite3.connect
@@ -121,9 +132,13 @@ def test_cobro_mixto_usa_una_transaccion_y_avisa_con_la_venta_visible(caja, monk
         m.setattr(sqlite3, "connect", rastrear)
         recibo = ventas.cobrar(date.today(), pagos=(
             PagoVenta(METODO_EFECTIVO, 20, recibido=50), PagoVenta(METODO_MP, 25)))
-    assert len(trazas) == 2
-    assert [s for s in trazas[0] if s.startswith(("BEGIN", "COMMIT", "ROLLBACK"))] == [
-        "BEGIN IMMEDIATE", "COMMIT"]
+    if motor == "rust":
+        assert len(trazas) == 1
+        assert [s for s in trazas[0] if s.startswith(("BEGIN", "COMMIT", "ROLLBACK"))] == []
+    else:
+        assert len(trazas) == 2
+        assert [s for s in trazas[0] if s.startswith(("BEGIN", "COMMIT", "ROLLBACK"))] == [
+            "BEGIN IMMEDIATE", "COMMIT"]
     assert recibo.vuelto == 30
     assert avisos == [_estado(base)]
     _, movimientos, ventas_db, deuda, _ = avisos[0]
@@ -143,18 +158,25 @@ def test_el_comodin_solo_no_genera_movimientos_ni_avisos(caja):
     assert len(_estado(base)[2]) == 1
 
 
-def test_movimiento_con_conexion_prestada_no_confirma_ni_cierra(caja):
+def test_movimiento_con_conexion_prestada_no_confirma_ni_cierra(caja, motor):
     base, stock, _, avisos = caja
     anterior = _estado(base)
     with closing(sqlite3.connect(base)) as db:
         with pytest.raises(ErrorNegocio, match="transacción"):
             stock.registrar_ajuste("A", 1, date.today(), conexion=db)
         assert not db.in_transaction
-        db.execute("BEGIN IMMEDIATE")
-        stock.registrar_ajuste("A", 1, date.today(), conexion=db)
-        assert db.execute("SELECT stock_actual FROM productos WHERE codigo='A'").fetchone() == (1,)
-        assert db.in_transaction and _estado(base) == anterior
-        db.rollback()
+        if motor == "rust":
+            db.execute("BEGIN IMMEDIATE")
+            with pytest.raises(ErrorNegocio, match="transacción"):
+                stock.registrar_ajuste("A", 1, date.today(), conexion=db)
+            db.rollback()
+        else:
+            db.execute("BEGIN IMMEDIATE")
+            stock.registrar_ajuste("A", 1, date.today(), conexion=db)
+            assert db.execute(
+                "SELECT stock_actual FROM productos WHERE codigo='A'").fetchone() == (1,)
+            assert db.in_transaction and _estado(base) == anterior
+            db.rollback()
     assert _estado(base) == anterior and avisos == []
 
 

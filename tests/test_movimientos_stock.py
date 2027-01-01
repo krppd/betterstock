@@ -139,13 +139,19 @@ def test_cobro_revalida_saldos_heredados_como_el_camino_python(motor, tmp_path):
 def test_el_lote_rechaza_tipos_y_cantidades_sin_escribir(motor, tmp_path):
     base, stock, _ = _armar(tmp_path)
     stock.guardar_producto(Producto("A", "Agua", precio_venta=10, stock_actual=5))
-    with closing(conectar(base)) as db:
-        db.execute("BEGIN IMMEDIATE")
+    if motor == "rust":
         with pytest.raises(ErrorValidacion, match="mayor a 0"):
-            stock.aplicar_movimientos_venta("Salida", [("A", 0)], DIA, "Prueba", conexion=db)
+            stock.aplicar_movimientos_venta("Salida", [("A", 0)], DIA, "Prueba")
         with pytest.raises(ErrorValidacion, match="Tipo de movimiento desconocido: 'Otro'"):
-            stock.aplicar_movimientos_venta("Otro", [("A", 1)], DIA, "Prueba", conexion=db)
-        db.rollback()
+            stock.aplicar_movimientos_venta("Otro", [("A", 1)], DIA, "Prueba")
+    else:
+        with closing(conectar(base)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            with pytest.raises(ErrorValidacion, match="mayor a 0"):
+                stock.aplicar_movimientos_venta("Salida", [("A", 0)], DIA, "Prueba", conexion=db)
+            with pytest.raises(ErrorValidacion, match="Tipo de movimiento desconocido: 'Otro'"):
+                stock.aplicar_movimientos_venta("Otro", [("A", 1)], DIA, "Prueba", conexion=db)
+            db.rollback()
     assert stock.buscar_producto("A").stock_actual == 5
     assert _movimientos(base) == []
 
@@ -157,6 +163,8 @@ def test_el_lote_exige_una_transaccion_activa(motor, tmp_path):
         with pytest.raises(ErrorNegocio, match="transacción"):
             stock.aplicar_movimientos_venta("Salida", [("A", 1)], DIA, "Prueba", conexion=db)
         assert not db.in_transaction
+    if motor == "rust":
+        assert stock.aplicar_movimientos_venta("Salida", [("A", 1)], DIA, "Prueba")[0]
 
 
 def test_el_lote_devuelve_ids_y_faltantes_y_solo_cambia_al_confirmar(motor, tmp_path):
@@ -165,6 +173,22 @@ def test_el_lote_devuelve_ids_y_faltantes_y_solo_cambia_al_confirmar(motor, tmp_
     stock.guardar_producto(Producto("B", "Pan", precio_venta=20, stock_actual=2))
     with closing(sqlite3.connect(base)) as db, db:
         db.execute("UPDATE productos SET promo_cantidad=4, promo_precio=0.5")
+    if motor == "rust":
+        ids, faltantes = stock.aplicar_movimientos_venta(
+            "Salida", [("A", 1.25), ("Z", 1), ("B", .5)], DIA, "Prueba",
+            continuar_faltantes=True)
+        assert len(ids) == 2 and len(set(ids)) == 2 and faltantes == ["Z"]
+        with closing(sqlite3.connect(base)) as db:
+            assert [tuple(f) for f in db.execute(
+                "SELECT codigo, stock_actual, promo_cantidad, promo_precio"
+                " FROM productos ORDER BY codigo")] == [
+                    ("A", 3.75, 4, 0.5), ("B", 1.5, 4, 0.5)]
+            assert [tuple(f) for f in db.execute(
+                "SELECT fecha, codigo_producto, tipo, cantidad, motivo"
+                " FROM movimientos ORDER BY id_movimiento")] == [
+                    (DIA.isoformat(), "A", "Salida", 1.25, "Prueba"),
+                    (DIA.isoformat(), "B", "Salida", 0.5, "Prueba")]
+        return
     with closing(conectar(base)) as db:
         db.execute("BEGIN IMMEDIATE")
         ids, faltantes = stock.aplicar_movimientos_venta(
@@ -199,12 +223,17 @@ def test_el_lote_revierte_todo_ante_un_fallo_de_sqlite(motor, tmp_path, disparad
     stock.guardar_producto(Producto("B", "Pan", precio_venta=20, stock_actual=5))
     with closing(sqlite3.connect(base)) as db, db:
         db.execute(f"CREATE TRIGGER fallo {disparador}")
-    with closing(conectar(base)) as db:
-        db.execute("BEGIN IMMEDIATE")
+    if motor == "rust":
         with pytest.raises(ErrorNegocio, match="No se pudo guardar el movimiento"):
             stock.aplicar_movimientos_venta(
-                "Salida", [("A", 1), ("B", 1)], DIA, "Prueba", conexion=db)
-        db.rollback()
+                "Salida", [("A", 1), ("B", 1)], DIA, "Prueba")
+    else:
+        with closing(conectar(base)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            with pytest.raises(ErrorNegocio, match="No se pudo guardar el movimiento"):
+                stock.aplicar_movimientos_venta(
+                    "Salida", [("A", 1), ("B", 1)], DIA, "Prueba", conexion=db)
+            db.rollback()
     with closing(sqlite3.connect(base)) as db:
         assert db.execute(
             "SELECT stock_actual FROM productos ORDER BY codigo").fetchall() == [(5,), (5,)]
@@ -226,7 +255,7 @@ def test_un_fallo_del_motor_no_reintenta_con_python(motor, tmp_path, monkeypatch
             return getattr(original, nombre)
 
         @staticmethod
-        def stock_movimientos_aplicar(*args):
+        def venta_cobrar(*args):
             llamadas.append(args)
             raise RuntimeError("fallo inducido")
 
@@ -234,7 +263,7 @@ def test_un_fallo_del_motor_no_reintenta_con_python(motor, tmp_path, monkeypatch
         raise AssertionError("no debe reintentar con el camino Python")
 
     monkeypatch.setattr(nucleo, "nativo", Nativo())
-    monkeypatch.setattr(stock, "registrar_movimiento", no_llamar)
+    monkeypatch.setattr(stock, "aplicar_movimientos_venta", no_llamar)
 
     with pytest.raises(ErrorNegocio, match="No se pudo completar el cobro"):
         ventas.cobrar(DIA, medio_pago=METODO_EFECTIVO)
@@ -304,11 +333,7 @@ def test_un_fallo_del_motor_unitario_no_reintenta_con_python(motor, tmp_path, mo
             llamadas.append(args)
             raise RuntimeError("fallo inducido")
 
-    def no_llamar(*_args, **_kwargs):
-        raise AssertionError("no debe reintentar con el camino Python")
-
     monkeypatch.setattr(nucleo, "nativo", Nativo())
-    monkeypatch.setattr(stock, "_aplicar", no_llamar)
     with pytest.raises(RuntimeError, match="fallo inducido"):
         stock.registrar_movimiento("Entrada", "A", 1, DIA, "Compra")
     assert len(llamadas) == 1

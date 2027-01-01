@@ -1,12 +1,15 @@
 use crate::db;
+use crate::dinero::{centavos, desde_centavos};
 use crate::errores::Error;
 use crate::estadisticas_db;
 use crate::fecha;
 use crate::py_util::{campo as py_campo, python_str_valor};
+use crate::stock;
 use crate::venta_dominio::{
-    self, AVISO_CUENTA, CamposVenta, MENSAJE_DIA_CERRADO, MENSAJE_PLAZO, Venta,
+    self, AVISO_CUENTA, CamposVenta, MENSAJE_DIA_CERRADO, MENSAJE_PLAZO, Pago, Renglon, Venta,
 };
-use crate::ventas;
+use crate::ventas::{self, totales};
+use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use rusqlite::types::Value;
@@ -118,6 +121,406 @@ pub fn fila_venta_con(
         ));
     }
     Ok(ventas.into_iter().next())
+}
+
+fn formatear_dos_decimales(valor: f64) -> String {
+    format!("{valor:.2}")
+}
+
+fn formatear_general(valor: f64) -> String {
+    if valor == 0.0 {
+        return "0".to_string();
+    }
+    if valor.fract() == 0.0 && valor.abs() < 1e15 {
+        return format!("{valor:.0}");
+    }
+    format!("{valor}")
+}
+
+pub struct DatosCobro {
+    pub fecha_iso: String,
+    pub hora: String,
+    pub lineas: Vec<(String, String, f64, f64, f64, f64)>,
+    pub descuento_global: f64,
+    pub recargo: f64,
+    pub usuario: String,
+    pub cliente: String,
+    pub medio_pago: String,
+    pub datos_pago: String,
+    pub monto_recibido: f64,
+    pub pagos: Vec<(String, f64, String, f64)>,
+    pub motivo: String,
+}
+
+pub struct ResultadoCobro {
+    pub id_venta: i64,
+    pub total: f64,
+    pub detalle: String,
+    pub descuento_global: f64,
+    pub recargo: f64,
+    pub monto_recibido: f64,
+    pub vuelto: f64,
+    pub estado: String,
+    pub medio_pago: String,
+    pub datos_pago: String,
+    pub usuario: String,
+    pub cliente: String,
+    pub pagos: String,
+    pub hubo_salidas: bool,
+}
+
+struct VentaCalculada {
+    total: f64,
+    detalle: String,
+    descuento_global: f64,
+    recargo: f64,
+    monto_recibido: f64,
+    vuelto: f64,
+    estado: String,
+    medio_pago: String,
+    datos_pago: String,
+    usuario: String,
+    cliente: String,
+    pagos: String,
+    renglones: Vec<Renglon>,
+}
+
+fn calcular_venta(datos: DatosCobro) -> Result<VentaCalculada, Error> {
+    if datos.lineas.is_empty() {
+        return Err(Error::Validacion(
+            "No hay productos en la lista de venta.".to_string(),
+        ));
+    }
+    let pagos_fiado = datos
+        .pagos
+        .iter()
+        .any(|(medio, _, _, _)| venta_dominio::es_fiado(medio));
+    if venta_dominio::requiere_cuenta(&datos.medio_pago, &[])
+        || (pagos_fiado && !datos.pagos.is_empty())
+    {
+        return Err(Error::Validacion(AVISO_CUENTA.to_string()));
+    }
+    let renglones: Vec<Renglon> = datos
+        .lineas
+        .iter()
+        .map(|(codigo, nombre, cantidad, precio, alicuota, descuento)| {
+            Renglon::nuevo(
+                codigo.clone(),
+                nombre.clone(),
+                *cantidad,
+                *precio,
+                *alicuota,
+                *descuento,
+            )
+        })
+        .collect();
+    let lineas_totales: Vec<(f64, f64, f64)> = renglones
+        .iter()
+        .map(|renglon| (renglon.precio_unitario, renglon.cantidad, renglon.descuento))
+        .collect();
+    let total = totales(lineas_totales, datos.descuento_global, datos.recargo).3;
+    if !total.is_finite() || !datos.monto_recibido.is_finite() {
+        return Err(Error::Validacion(
+            "El monto del cobro no es válido.".to_string(),
+        ));
+    }
+    let mut monto_recibido = datos.monto_recibido;
+    let mut medio_pago = datos.medio_pago.clone();
+    let mut datos_pago = datos.datos_pago.clone();
+    let mut pagos = Vec::new();
+    if !datos.pagos.is_empty() {
+        for (medio, importe, datos_pago_pago, recibido) in &datos.pagos {
+            pagos.push(Pago::nuevo(
+                medio.clone(),
+                *importe,
+                datos_pago_pago.clone(),
+                *recibido,
+            )?);
+        }
+        let importes: Vec<f64> = pagos.iter().map(|pago| pago.importe).collect();
+        let (suma, coincide) = ventas::validar_pagos(importes, total);
+        if !coincide {
+            return Err(Error::Validacion(format!(
+                "La suma de los pagos ({suma:.2}) no coincide con el total ({total:.2})."
+            )));
+        }
+        let mut medios = std::collections::HashSet::new();
+        for pago in &pagos {
+            medios.insert(pago.medio.clone());
+        }
+        medio_pago = if medios.len() == 1 {
+            pagos[0].medio.clone()
+        } else {
+            "mixto".to_string()
+        };
+        let textos: Vec<&str> = pagos
+            .iter()
+            .filter(|pago| !pago.datos.is_empty())
+            .map(|pago| pago.datos.as_str())
+            .collect();
+        datos_pago = textos.join(" + ");
+        let efectivos: Vec<(f64, f64)> = pagos
+            .iter()
+            .filter(|pago| pago.medio == "efectivo")
+            .map(|pago| (pago.recibido, pago.importe))
+            .collect();
+        let (recibido, cambio) = ventas::efectivo(efectivos);
+        monto_recibido = recibido;
+        let vuelto = cambio;
+        let detalle = venta_dominio::serializar_detalle(&renglones)?;
+        let pagos_json = venta_dominio::serializar_pagos(&pagos)?;
+        return Ok(VentaCalculada {
+            total,
+            detalle,
+            descuento_global: datos.descuento_global,
+            recargo: datos.recargo,
+            monto_recibido,
+            vuelto,
+            estado: "activa".to_string(),
+            medio_pago,
+            datos_pago,
+            usuario: datos.usuario,
+            cliente: datos.cliente.trim().to_string(),
+            pagos: pagos_json,
+            renglones,
+        });
+    }
+    if monto_recibido != 0.0 && monto_recibido < total {
+        return Err(Error::Validacion(
+            "El monto recibido es menor al total.".to_string(),
+        ));
+    }
+    if monto_recibido == 0.0 {
+        monto_recibido = total;
+    }
+    let vuelto = desde_centavos(centavos(monto_recibido) - centavos(total));
+    if !medio_pago.is_empty() {
+        let pago = Pago::nuevo(
+            medio_pago.clone(),
+            total,
+            datos_pago.clone(),
+            monto_recibido,
+        )?;
+        pagos.push(pago);
+    }
+    let detalle = venta_dominio::serializar_detalle(&renglones)?;
+    let pagos_json = venta_dominio::serializar_pagos(&pagos)?;
+    Ok(VentaCalculada {
+        total,
+        detalle,
+        descuento_global: datos.descuento_global,
+        recargo: datos.recargo,
+        monto_recibido,
+        vuelto,
+        estado: "activa".to_string(),
+        medio_pago,
+        datos_pago,
+        usuario: datos.usuario,
+        cliente: datos.cliente.trim().to_string(),
+        pagos: pagos_json,
+        renglones,
+    })
+}
+
+pub fn cobrar(ruta: &str, datos: DatosCobro) -> Result<ResultadoCobro, Error> {
+    let motivo = datos.motivo.clone();
+    let fecha_iso = datos.fecha_iso.clone();
+    let hora = datos.hora.clone();
+    let calculada = calcular_venta(datos)?;
+    let salidas: Vec<(String, f64)> = calculada
+        .renglones
+        .iter()
+        .filter(|renglon| !venta_dominio::es_codigo_comodin(&renglon.codigo))
+        .map(|renglon| (renglon.codigo.clone(), renglon.cantidad))
+        .collect();
+    let hubo_salidas = !salidas.is_empty();
+    let id_venta = db::escribir(ruta, |tx| {
+        if !salidas.is_empty() {
+            stock::aplicar_lote_en_transaccion(tx, "Salida", &fecha_iso, &motivo, &salidas, false)?;
+        }
+        let cambios = tx
+            .execute(
+                "INSERT INTO ventas(fecha, hora, total, detalle, descuento_global, recargo, \
+                 monto_recibido, vuelto, estado, medio_pago, datos_pago, usuario, cliente, pagos) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                rusqlite::params![
+                    &fecha_iso,
+                    &hora,
+                    formatear_dos_decimales(calculada.total),
+                    &calculada.detalle,
+                    formatear_general(calculada.descuento_global),
+                    formatear_general(calculada.recargo),
+                    formatear_dos_decimales(calculada.monto_recibido),
+                    formatear_dos_decimales(calculada.vuelto),
+                    &calculada.estado,
+                    &calculada.medio_pago,
+                    &calculada.datos_pago,
+                    &calculada.usuario,
+                    &calculada.cliente,
+                    &calculada.pagos,
+                ],
+            )
+            .map_err(|_| {
+                Error::Negocio("No se pudo completar el cobro. Revisá la venta.".to_string())
+            })?;
+        if cambios != 1 {
+            return Err(Error::Negocio(
+                "No se pudo completar el cobro. Revisá la venta.".to_string(),
+            ));
+        }
+        Ok(tx.last_insert_rowid())
+    })?;
+    Ok(ResultadoCobro {
+        id_venta,
+        total: calculada.total,
+        detalle: calculada.detalle,
+        descuento_global: calculada.descuento_global,
+        recargo: calculada.recargo,
+        monto_recibido: calculada.monto_recibido,
+        vuelto: calculada.vuelto,
+        estado: calculada.estado,
+        medio_pago: calculada.medio_pago,
+        datos_pago: calculada.datos_pago,
+        usuario: calculada.usuario,
+        cliente: calculada.cliente,
+        pagos: calculada.pagos,
+        hubo_salidas,
+    })
+}
+
+fn motivo_bloqueo(
+    tx: &Transaction<'_>,
+    venta: &Venta,
+    ahora_fecha_iso: &str,
+) -> Result<Option<String>, Error> {
+    if venta.requiere_cuenta {
+        return Ok(Some(AVISO_CUENTA.to_string()));
+    }
+    let cerrado: Option<i64> = tx
+        .query_row(
+            "SELECT 1 FROM cierres WHERE fecha = ? LIMIT 1",
+            [venta.fecha.as_str()],
+            |fila| fila.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(db::error_sqlite)?;
+    if cerrado.is_some() {
+        return Ok(Some(MENSAJE_DIA_CERRADO.to_string()));
+    }
+    if venta.fecha.as_str() < ahora_fecha_iso {
+        return Ok(Some(MENSAJE_PLAZO.to_string()));
+    }
+    Ok(None)
+}
+
+pub fn anular(
+    ruta: &str,
+    identificador: &str,
+    fecha_iso: &str,
+    motivo: &str,
+    ahora_fecha_iso: &str,
+) -> Result<(Vec<String>, bool), Error> {
+    db::escribir(ruta, |tx| {
+        let Some(venta) = fila_venta(tx, identificador)? else {
+            return Err(Error::Validacion(
+                "No se encontró la venta indicada.".to_string(),
+            ));
+        };
+        if venta.anulada() {
+            return Err(Error::Validacion("La venta ya estaba anulada.".to_string()));
+        }
+        if let Some(bloqueo) = motivo_bloqueo(tx, &venta, ahora_fecha_iso)? {
+            return Err(Error::Validacion(bloqueo));
+        }
+        let mut texto_anulacion = format!("Anulación {}", venta.identificador());
+        if !motivo.trim().is_empty() {
+            texto_anulacion.push_str(": ");
+            texto_anulacion.push_str(motivo.trim());
+        }
+        let entradas: Vec<(String, f64)> = venta
+            .detalle
+            .iter()
+            .filter(|renglon| !venta_dominio::es_codigo_comodin(&renglon.codigo))
+            .map(|renglon| (renglon.codigo.clone(), renglon.cantidad))
+            .collect();
+        let (ids, faltantes) = stock::aplicar_lote_en_transaccion(
+            tx,
+            "Entrada",
+            fecha_iso,
+            &texto_anulacion,
+            &entradas,
+            true,
+        )?;
+        let hubo_entradas = !ids.is_empty();
+        let cambios = tx
+            .execute(
+                "UPDATE ventas SET estado = 'anulada' WHERE id = ? AND estado != 'anulada'",
+                rusqlite::params![venta.id.unwrap_or_default()],
+            )
+            .map_err(|_| {
+                Error::Negocio("No se pudo completar la anulación. Revisá la venta.".to_string())
+            })?;
+        if cambios != 1 {
+            return Err(Error::Negocio(
+                "No se pudo completar la anulación. Revisá la venta.".to_string(),
+            ));
+        }
+        Ok((faltantes, hubo_entradas))
+    })
+}
+
+fn campo<'py>(datos: &Bound<'py, PyDict>, clave: &str) -> PyResult<Bound<'py, PyAny>> {
+    datos
+        .get_item(clave)?
+        .ok_or_else(|| PyKeyError::new_err(clave.to_string()))
+}
+
+#[pyfunction]
+pub fn venta_cobrar(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>) -> PyResult<Py<PyDict>> {
+    let datos = DatosCobro {
+        fecha_iso: campo(datos, "fecha_iso")?.extract()?,
+        hora: campo(datos, "hora")?.extract()?,
+        lineas: campo(datos, "lineas")?.extract()?,
+        descuento_global: campo(datos, "descuento_global")?.extract()?,
+        recargo: campo(datos, "recargo")?.extract()?,
+        usuario: campo(datos, "usuario")?.extract()?,
+        cliente: campo(datos, "cliente")?.extract()?,
+        medio_pago: campo(datos, "medio_pago")?.extract()?,
+        datos_pago: campo(datos, "datos_pago")?.extract()?,
+        monto_recibido: campo(datos, "monto_recibido")?.extract()?,
+        pagos: campo(datos, "pagos")?.extract()?,
+        motivo: campo(datos, "motivo")?.extract()?,
+    };
+    let resultado = cobrar(ruta, datos).map_err(|error| error.a_pyerr(py))?;
+    let salida = PyDict::new(py);
+    salida.set_item("id_venta", resultado.id_venta)?;
+    salida.set_item("total", resultado.total)?;
+    salida.set_item("detalle", resultado.detalle)?;
+    salida.set_item("descuento_global", resultado.descuento_global)?;
+    salida.set_item("recargo", resultado.recargo)?;
+    salida.set_item("monto_recibido", resultado.monto_recibido)?;
+    salida.set_item("vuelto", resultado.vuelto)?;
+    salida.set_item("estado", resultado.estado)?;
+    salida.set_item("medio_pago", resultado.medio_pago)?;
+    salida.set_item("datos_pago", resultado.datos_pago)?;
+    salida.set_item("usuario", resultado.usuario)?;
+    salida.set_item("cliente", resultado.cliente)?;
+    salida.set_item("pagos", resultado.pagos)?;
+    salida.set_item("hubo_salidas", resultado.hubo_salidas)?;
+    Ok(salida.unbind())
+}
+
+#[pyfunction]
+pub fn venta_anular(
+    py: Python<'_>,
+    ruta: &str,
+    identificador: &str,
+    fecha_iso: &str,
+    motivo: &str,
+    ahora_fecha_iso: &str,
+) -> PyResult<(Vec<String>, bool)> {
+    anular(ruta, identificador, fecha_iso, motivo, ahora_fecha_iso)
+        .map_err(|error| error.a_pyerr(py))
 }
 
 const COLUMNAS_VENTA_REPO: [&str; 14] = [

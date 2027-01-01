@@ -1,8 +1,6 @@
 use crate::decimal::{self, Parseado};
 use crate::errores::Error;
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyString;
 
 const MAXIMO: u32 = 999_999_999;
 const TOPE: &str = "El stock actual no puede superar 999.999,999 unidades.";
@@ -120,22 +118,6 @@ pub fn redondear_texto_py(texto: &str) -> f64 {
 #[pyfunction(name = "cantidad_es_valida")]
 pub fn es_cantidad_py(texto: &str) -> bool {
     es_cantidad_texto(texto)
-}
-
-pub fn stock_fila(valor: &Bound<'_, PyAny>) -> PyResult<f64> {
-    let py = valor.py();
-    let numero = if valor.is_instance_of::<PyString>() {
-        match py.import("builtins")?.getattr("float")?.call1((valor,)) {
-            Ok(n) => n.extract::<f64>()?,
-            Err(e) if e.is_instance_of::<PyValueError>(py) => 0.0,
-            Err(e) => return Err(e),
-        }
-    } else if valor.is_none() || valor.is_instance_of::<pyo3::types::PyBytes>() {
-        0.0
-    } else {
-        valor.extract::<f64>()?
-    };
-    Ok(redondear(numero.max(0.0)))
 }
 
 #[cfg(test)]
