@@ -10,8 +10,9 @@ from types import SimpleNamespace
 import pytest
 from PyQt6.QtWidgets import QApplication, QDialog
 
-from models.cierre import ResumenMedios
+from models.cierre import CierreRegistrado, ResumenMedios
 from models.medio_pago import METODO_EFECTIVO
+from models.turno import Turno
 from models.usuario import Usuario
 from models.venta_registrada import PagoVenta, RenglonVenta, VentaRegistrada
 from repositories.cierre_repositorio import CierreRepositorio
@@ -108,6 +109,50 @@ def test_abrir_deja_el_turno_abierto(servicio, reloj):
 
     with pytest.raises(ErrorTurno, match="Ya hay un turno abierto"):
         servicio.abrir(100, "maria")
+
+
+@pytest.mark.parametrize("cerrado_al_insertar", [True, False])
+def test_repositorio_persiste_el_cierre_y_su_id(turnos_repo, base, cerrado_al_insertar):
+    turno = Turno(HOY, "08:00:00", "caja", 10)
+    if not cerrado_al_insertar:
+        turnos_repo.agregar(turno)
+    cerrado = Turno(HOY, "08:00:00", "caja", 10, date(2026, 11, 7), "01:30:00",
+                    "admin", 3, 50, 45, 46, 1, 1, 0, "efectivo=35", "noche",
+                    estado="cerrado", id_turno=turno.id_turno)
+    if cerrado_al_insertar:
+        turnos_repo.agregar(cerrado)
+    else:
+        turnos_repo.actualizar(cerrado)
+    assert cerrado.id_turno == 1
+    assert turnos_repo.abierto() is None
+    assert turnos_repo.buscar(1).to_dict() == cerrado.to_dict()
+    assert [t.to_dict() for t in turnos_repo.historial()] == [cerrado.to_dict()]
+    with closing(sqlite3.connect(base)) as db:
+        assert db.execute("SELECT id,fecha_apertura,fecha_cierre,estado FROM turnos").fetchall() == [
+            (1, "2026-11-06", "2026-11-07", "cerrado")]
+
+
+@pytest.mark.parametrize("operacion", ["INSERT ON turnos", "UPDATE ON turnos", "INSERT ON cierres"])
+def test_repositorios_de_caja_no_aceptan_escrituras_ignoradas(turnos_repo, base, operacion):
+    turno = Turno(HOY, "08:00:00", "caja", 10)
+    if operacion.startswith("UPDATE"):
+        turnos_repo.agregar(turno)
+    with closing(sqlite3.connect(base)) as db:
+        db.execute(f"CREATE TRIGGER ignorar BEFORE {operacion} BEGIN SELECT RAISE(IGNORE); END")
+    with pytest.raises(sqlite3.IntegrityError):
+        if operacion == "INSERT ON cierres":
+            CierreRepositorio(base).agregar(CierreRegistrado(
+                HOY, "23:00:00", 1, 10, 10, 10, 0, 0, 0))
+        elif operacion.startswith("UPDATE"):
+            turnos_repo.actualizar(Turno(HOY, "08:00:00", "otro", 20, id_turno=turno.id_turno))
+        else:
+            turnos_repo.agregar(turno)
+    assert not CierreRepositorio(base).ya_cerrado(HOY)
+    if operacion.startswith("UPDATE"):
+        assert turnos_repo.buscar(turno.id_turno).to_dict() == turno.to_dict()
+    else:
+        assert turno.id_turno is None
+        assert turnos_repo.listar() == []
 
 
 def test_un_turno_heredado_sin_usuario_impide_otra_apertura(servicio, base, reloj):

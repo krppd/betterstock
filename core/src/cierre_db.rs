@@ -796,26 +796,32 @@ pub fn cierre_repo_agregar(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>
         valores.push(campo(datos, columna)?.extract::<String>()?);
     }
     db::escribir(ruta, |tx| {
-        tx.execute(
-            "INSERT INTO cierres(fecha, hora, cantidad_ventas, total_esperado, \
+        let cambios = tx
+            .execute(
+                "INSERT INTO cierres(fecha, hora, cantidad_ventas, total_esperado, \
              efectivo_esperado, declarado, diferencia, sobrante, faltante, notas, medios, usuario) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            rusqlite::params![
-                valores[0],
-                valores[1],
-                valores[2],
-                valores[3],
-                valores[4],
-                valores[5],
-                valores[6],
-                valores[7],
-                valores[8],
-                valores[9],
-                valores[10],
-                valores[11],
-            ],
-        )
-        .map_err(db::error_sqlite)?;
+                rusqlite::params![
+                    valores[0],
+                    valores[1],
+                    valores[2],
+                    valores[3],
+                    valores[4],
+                    valores[5],
+                    valores[6],
+                    valores[7],
+                    valores[8],
+                    valores[9],
+                    valores[10],
+                    valores[11],
+                ],
+            )
+            .map_err(db::error_sqlite)?;
+        if cambios != 1 {
+            return Err(Error::Integridad(
+                "No se pudo guardar el cierre.".to_string(),
+            ));
+        }
         Ok(())
     })
     .map_err(|error| error.a_pyerr(py))
@@ -936,32 +942,38 @@ pub fn turno_repo_agregar(py: Python<'_>, ruta: &str, datos: &Bound<'_, PyDict>)
         valores.push(campo(datos, columna)?.extract::<String>()?);
     }
     db::escribir(ruta, |tx| {
-        tx.execute(
-            "INSERT INTO turnos(fecha_apertura, hora_apertura, usuario_apertura, \
+        let cambios = tx
+            .execute(
+                "INSERT INTO turnos(fecha_apertura, hora_apertura, usuario_apertura, \
              fondo_inicial, fecha_cierre, hora_cierre, usuario_cierre, cantidad_ventas, \
              total_esperado, efectivo_esperado, declarado, diferencia, sobrante, faltante, \
              medios, notas, estado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            rusqlite::params![
-                valores[0],
-                valores[1],
-                valores[2],
-                valores[3],
-                valores[4],
-                valores[5],
-                valores[6],
-                valores[7],
-                valores[8],
-                valores[9],
-                valores[10],
-                valores[11],
-                valores[12],
-                valores[13],
-                valores[14],
-                valores[15],
-                valores[16],
-            ],
-        )
-        .map_err(db::error_sqlite)?;
+                rusqlite::params![
+                    valores[0],
+                    valores[1],
+                    valores[2],
+                    valores[3],
+                    valores[4],
+                    valores[5],
+                    valores[6],
+                    valores[7],
+                    valores[8],
+                    valores[9],
+                    valores[10],
+                    valores[11],
+                    valores[12],
+                    valores[13],
+                    valores[14],
+                    valores[15],
+                    valores[16],
+                ],
+            )
+            .map_err(db::error_sqlite)?;
+        if cambios != 1 {
+            return Err(Error::Integridad(
+                "No se pudo guardar el turno.".to_string(),
+            ));
+        }
         Ok(tx.last_insert_rowid())
     })
     .map_err(|error| error.a_pyerr(py))
@@ -979,34 +991,40 @@ pub fn turno_repo_actualizar(
         valores.push(campo(datos, columna)?.extract::<String>()?);
     }
     db::escribir(ruta, |tx| {
-        tx.execute(
-            "UPDATE turnos SET fecha_apertura = ?, hora_apertura = ?, usuario_apertura = ?, \
+        let cambios = tx
+            .execute(
+                "UPDATE turnos SET fecha_apertura = ?, hora_apertura = ?, usuario_apertura = ?, \
              fondo_inicial = ?, fecha_cierre = ?, hora_cierre = ?, usuario_cierre = ?, \
              cantidad_ventas = ?, total_esperado = ?, efectivo_esperado = ?, declarado = ?, \
              diferencia = ?, sobrante = ?, faltante = ?, medios = ?, notas = ?, estado = ? \
              WHERE id = ?",
-            rusqlite::params![
-                valores[0],
-                valores[1],
-                valores[2],
-                valores[3],
-                valores[4],
-                valores[5],
-                valores[6],
-                valores[7],
-                valores[8],
-                valores[9],
-                valores[10],
-                valores[11],
-                valores[12],
-                valores[13],
-                valores[14],
-                valores[15],
-                valores[16],
-                id_turno,
-            ],
-        )
-        .map_err(db::error_sqlite)?;
+                rusqlite::params![
+                    valores[0],
+                    valores[1],
+                    valores[2],
+                    valores[3],
+                    valores[4],
+                    valores[5],
+                    valores[6],
+                    valores[7],
+                    valores[8],
+                    valores[9],
+                    valores[10],
+                    valores[11],
+                    valores[12],
+                    valores[13],
+                    valores[14],
+                    valores[15],
+                    valores[16],
+                    id_turno,
+                ],
+            )
+            .map_err(db::error_sqlite)?;
+        if cambios != 1 {
+            return Err(Error::Integridad(
+                "No se pudo guardar el turno.".to_string(),
+            ));
+        }
         Ok(())
     })
     .map_err(|error| error.a_pyerr(py))

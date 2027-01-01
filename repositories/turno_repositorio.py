@@ -59,6 +59,8 @@ class TurnoRepositorio:
             raise ValueError("El turno ya tiene un número asignado.")
         datos = turno.to_dict()
         datos["fecha_apertura"] = a_iso(datos["fecha_apertura"])
+        if datos["fecha_cierre"]:
+            datos["fecha_cierre"] = a_iso(datos["fecha_cierre"])
         identificador = nucleo.nativo.turno_repo_agregar(
             str(ruta_db(self._ruta_archivo)), datos)
         turno.asignar_id(identificador)
@@ -70,7 +72,7 @@ class TurnoRepositorio:
         datos["fecha_apertura"] = a_iso(datos["fecha_apertura"])
         if datos["fecha_cierre"]:
             datos["fecha_cierre"] = a_iso(datos["fecha_cierre"])
-        datos["id_turno"] = str(turno.id_turno)
+        datos["id_turno"] = int(turno.id_turno)
         nucleo.nativo.turno_repo_actualizar(
             str(ruta_db(self._ruta_archivo)), datos)
 
