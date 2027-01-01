@@ -14,7 +14,7 @@ from repositories.movimiento_repositorio import MovimientoRepositorio
 from repositories.producto_repositorio import ProductoRepositorio
 from repositories.venta_repositorio import VentaRepositorio
 from services.estadisticas_ventas import EstadisticasVentas
-from services.devoluciones import ServicioDevoluciones, registrar_devolucion
+from services.devoluciones import ServicioDevoluciones, cantidades_devueltas, registrar_devolucion
 from services.excepciones import ErrorNegocio, ErrorValidacion
 from services.gestor_stock import GestorStock
 from services.gestor_ventas import GestorVentas
@@ -30,7 +30,13 @@ def _estado(base):
     with closing(sqlite3.connect(base)) as db:
         return tuple(db.execute(f"SELECT * FROM {tabla} ORDER BY rowid").fetchall()
                      for tabla in ("productos", "movimientos", "ventas", "cuenta_movimientos",
-                                   "sqlite_sequence"))
+                                    "sqlite_sequence"))
+
+
+def _devoluciones(base):
+    with closing(sqlite3.connect(base)) as db:
+        return tuple(db.execute(f"SELECT * FROM {tabla} ORDER BY id").fetchall()
+                     for tabla in ("devoluciones", "devolucion_items"))
 
 
 @pytest.fixture
@@ -300,3 +306,47 @@ def test_devolucion_revierte_si_sqlite_ignora_una_escritura(caja, sentencia):
     with closing(sqlite3.connect(base)) as db:
         assert not db.execute("SELECT * FROM devoluciones").fetchall()
         assert not db.execute("SELECT * FROM devolucion_items").fetchall()
+
+
+def test_commit_de_devolucion_fallido_revierte_cabecera_detalles_y_stock(caja, fallar_al_confirmar):
+    base, _, ventas, avisos = caja
+    venta = ventas.cobrar(date.today(), medio_pago=METODO_EFECTIVO)
+    anterior = _estado(base)
+    fallar_al_confirmar(base, "INSERT ON movimientos WHEN NEW.codigo_producto='B'")
+    with pytest.raises(ErrorNegocio, match="guardar la devolución") as fallo:
+        registrar_devolucion(venta.referencia, {"A": 1, "B": 1}, motivo="Prueba", base=base)
+    assert isinstance(fallo.value.__cause__, sqlite3.OperationalError)
+    assert "FOREIGN KEY" in str(fallo.value.__cause__)
+    assert _estado(base) == anterior
+    assert _devoluciones(base) == ([], [])
+    assert avisos == [anterior]
+
+
+def test_la_transaccion_de_devolucion_no_ejecuta_el_iterador_python(caja):
+    base, _, ventas, _ = caja
+    venta = ventas.cobrar(date.today(), medio_pago=METODO_EFECTIVO)
+
+    def lineas():
+        yield ("A", .125)
+        with closing(sqlite3.connect(base, timeout=0)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.rollback()
+        yield ("B", 1)
+
+    dev = registrar_devolucion(venta.referencia, lineas(), motivo="Prueba", base=base)
+    assert dev.total == 22.5
+    assert cantidades_devueltas(venta.referencia, base) == {"A": .125, "B": 1}
+
+
+def test_cantidades_devueltas_no_ignora_una_conexion_prestada(caja):
+    base, _, ventas, _ = caja
+    venta = ventas.cobrar(date.today(), medio_pago=METODO_EFECTIVO)
+    with closing(sqlite3.connect(base)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("UPDATE productos SET stock_actual=7 WHERE codigo='A'")
+        with pytest.raises(ErrorNegocio, match="transacción"):
+            cantidades_devueltas(venta.referencia, base, conexion=db)
+        assert db.in_transaction
+        assert db.execute("SELECT stock_actual FROM productos WHERE codigo='A'").fetchone() == (7,)
+        db.rollback()
+    assert _devoluciones(base) == ([], [])

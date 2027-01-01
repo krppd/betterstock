@@ -3,12 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
+from sqlite3 import Error as ErrorSQLite
 from typing import Any
 
 from config import DATA_DIR
 from repositories.codigo_repositorio import CodigoRepositorio
 from repositories.sqlite import ruta_db
-from services.excepciones import ErrorValidacion
+from services.excepciones import ErrorNegocio, ErrorValidacion
 from utils import nucleo
 
 
@@ -50,6 +51,8 @@ def cantidades_devueltas(
     conexion=None,
 ) -> dict[str, float]:
     """Suma las cantidades ya devueltas por producto para una venta activa."""
+    if conexion is not None:
+        raise ErrorNegocio("La operación nativa no comparte una transacción de Python.")
     return dict(nucleo.nativo.devolucion_cantidades_devueltas(
         str(ruta_db(base or DATA_DIR)), venta_id))
 
@@ -79,8 +82,8 @@ def registrar_devolucion(
         else (fecha or date.today().strftime("%Y-%m-%d"))
     )
     hora_str = hora or datetime.now().strftime("%H:%M:%S")
-    devolucion_id, id_numerico_venta, total_devolucion, procesados = (
-        nucleo.nativo.devolucion_registrar(
+    try:
+        devolucion_id, id_numerico_venta, total_devolucion, procesados = nucleo.nativo.devolucion_registrar(
             str(ruta_db(base or DATA_DIR)),
             venta_id,
             items,
@@ -89,7 +92,8 @@ def registrar_devolucion(
             usuario or "",
             motivo or "",
         )
-    )
+    except ErrorSQLite as error:
+        raise ErrorNegocio("No se pudo guardar la devolución.") from error
     items_procesados = [ItemDevolucion(*fila) for fila in procesados]
     return Devolucion(
         id=devolucion_id,

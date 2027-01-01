@@ -4,6 +4,7 @@ use crate::dinero::redondear;
 use crate::errores::Error;
 use crate::venta_dominio::AVISO_CUENTA;
 use crate::ventas_db;
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 use rusqlite::Transaction;
@@ -29,22 +30,22 @@ fn texto_recortado(valor: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(texto.trim().to_string())
 }
 
-fn a_float(valor: &Bound<'_, PyAny>) -> Result<f64, Error> {
+fn a_float(valor: &Bound<'_, PyAny>) -> PyResult<f64> {
     if let Ok(texto) = valor.extract::<String>() {
         let limpio = texto.trim();
         return decimal::parse_f64(limpio, false).ok_or_else(|| {
-            Error::Validacion(format!("could not convert string to float: {texto:?}"))
+            PyValueError::new_err(format!("could not convert string to float: {texto:?}"))
         });
     }
     if let Ok(numero) = valor.extract::<f64>() {
         return Ok(numero);
     }
-    Err(Error::Validacion(
-        "La cantidad o el precio de la devolución no son válidos.".to_string(),
+    Err(PyValueError::new_err(
+        "La cantidad o el precio de la devolución no son válidos.",
     ))
 }
 
-fn valor_opcional_float(valor: &Bound<'_, PyAny>) -> Result<Option<f64>, Error> {
+fn valor_opcional_float(valor: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
     if valor.is_none() {
         Ok(None)
     } else {
@@ -52,79 +53,41 @@ fn valor_opcional_float(valor: &Bound<'_, PyAny>) -> Result<Option<f64>, Error> 
     }
 }
 
-fn codigo_dict(item: &Bound<'_, PyAny>) -> PyResult<String> {
-    let mut valor = item.call_method1("get", ("codigo_producto",))?;
-    if !valor.is_truthy()? {
-        valor = item.call_method1("get", ("codigo",))?;
-    }
-    if !valor.is_truthy()? {
-        return Ok(String::new());
-    }
-    texto_recortado(&valor)
-}
-
-fn codigo_objeto(item: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Some(valor) = item.getattr_opt("codigo_producto")? {
-        return texto_recortado(&valor);
-    }
-    if let Some(valor) = item.getattr_opt("codigo")? {
-        return texto_recortado(&valor);
-    }
-    Ok(String::new())
-}
-
-fn extraer_item(item: &Bound<'_, PyAny>) -> PyResult<Result<ItemCrudo, Error>> {
-    let (codigo, cantidad, precio) = if item.is_instance_of::<PyDict>() {
-        let codigo = codigo_dict(item)?;
-        let cantidad_valor = item.call_method1("get", ("cantidad", 0))?;
-        let cantidad = match a_float(&cantidad_valor) {
-            Ok(valor) => valor,
-            Err(error) => return Ok(Err(error)),
-        };
-        let precio_valor = item.call_method1("get", ("precio_unitario",))?;
-        let precio = match valor_opcional_float(&precio_valor) {
-            Ok(valor) => valor,
-            Err(error) => return Ok(Err(error)),
-        };
-        (codigo, cantidad, precio)
-    } else if item.is_instance_of::<PyList>() || item.is_instance_of::<PyTuple>() {
-        let codigo = texto_recortado(&item.get_item(0)?)?;
-        let cantidad = match a_float(&item.get_item(1)?) {
-            Ok(valor) => valor,
-            Err(error) => return Ok(Err(error)),
-        };
-        let precio = if item.len()? > 2 {
-            match valor_opcional_float(&item.get_item(2)?) {
-                Ok(valor) => valor,
-                Err(error) => return Ok(Err(error)),
-            }
+fn extraer_item(item: &Bound<'_, PyAny>) -> PyResult<ItemCrudo> {
+    let (codigo, cantidad, precio) =
+        if item.is_instance_of::<PyList>() || item.is_instance_of::<PyTuple>() {
+            (
+                Some(item.get_item(0)?),
+                Some(item.get_item(1)?),
+                (item.len()? > 2).then(|| item.get_item(2)).transpose()?,
+            )
         } else {
-            None
+            let campo = |nombre: &str| match item.cast::<PyDict>() {
+                Ok(dict) => dict.get_item(nombre),
+                Err(_) => item.getattr_opt(nombre),
+            };
+            let codigo = match campo("codigo_producto")? {
+                Some(valor) if valor.is_truthy()? => Some(valor),
+                _ => campo("codigo")?,
+            };
+            (codigo, campo("cantidad")?, campo("precio_unitario")?)
         };
-        (codigo, cantidad, precio)
-    } else {
-        let codigo = codigo_objeto(item)?;
-        let cantidad = match item.getattr_opt("cantidad")? {
-            Some(valor) => match a_float(&valor) {
-                Ok(valor) => valor,
-                Err(error) => return Ok(Err(error)),
-            },
-            None => 0.0,
-        };
-        let precio = match item.getattr_opt("precio_unitario")? {
-            Some(valor) if !valor.is_none() => match a_float(&valor) {
-                Ok(valor) => Some(valor),
-                Err(error) => return Ok(Err(error)),
-            },
-            _ => None,
-        };
-        (codigo, cantidad, precio)
-    };
-    Ok(Ok(ItemCrudo {
-        codigo,
-        cantidad,
-        precio,
-    }))
+    Ok(ItemCrudo {
+        codigo: match codigo {
+            Some(valor) if !valor.is_none() => texto_recortado(&valor)?,
+            _ => String::new(),
+        },
+        cantidad: cantidad
+            .as_ref()
+            .map(a_float)
+            .transpose()?
+            .unwrap_or_default(),
+        precio: precio
+            .as_ref()
+            .map(valor_opcional_float)
+            .transpose()?
+            .flatten(),
+    })
 }
 
 fn normalizar(
@@ -226,25 +189,23 @@ fn ejecutar_escritura(
     }
 }
 
-pub fn registrar(
+fn registrar(
     ruta: &str,
-    identificador: &Bound<'_, PyAny>,
-    items: &Bound<'_, PyAny>,
+    identificador_texto: &str,
+    items: Vec<ItemCrudo>,
     fecha_iso: &str,
     hora: &str,
     usuario: &str,
     motivo: &str,
-) -> PyResult<Resultado> {
-    let py = identificador.py();
+) -> Result<Resultado, Error> {
     let motivo_limpio = motivo.trim().to_string();
     if motivo_limpio.is_empty() {
-        return Err(
-            Error::Validacion("El motivo de la devolución es obligatorio.".to_string()).a_pyerr(py),
-        );
+        return Err(Error::Validacion(
+            "El motivo de la devolución es obligatorio.".to_string(),
+        ));
     }
-    let identificador_texto: String = identificador.str()?.extract()?;
-    let resultado = db::escribir(ruta, |tx| {
-        let Some(venta) = ventas_db::fila_venta(tx, &identificador_texto)? else {
+    db::escribir(ruta, |tx| {
+        let Some(venta) = ventas_db::fila_venta(tx, identificador_texto)? else {
             return Err(Error::Validacion(format!(
                 "No se encontró la venta {identificador_texto}."
             )));
@@ -275,18 +236,10 @@ pub fn registrar(
             }
         }
         let mut devueltos = cantidades_devueltas_en(tx, id_numerico_venta)?;
-        let iterador = items
-            .try_iter()
-            .map_err(|error| Error::Validacion(error.to_string()))?;
-        let mut procesados: Vec<ItemProcesado> = Vec::new();
-        let mut cantidad_items = 0usize;
-        for item in iterador {
-            let item = item.map_err(|error| Error::Validacion(error.to_string()))?;
-            let crudo =
-                extraer_item(&item).map_err(|error| Error::Validacion(error.to_string()))??;
-            cantidad_items += 1;
+        let mut procesados = Vec::with_capacity(items.len());
+        for crudo in items {
             let (codigo, cantidad, precio, subtotal) =
-                normalizar(crudo, &vendidos, &precios, &identificador_texto)?;
+                normalizar(crudo, &vendidos, &precios, identificador_texto)?;
             let disponible = redondear(
                 *vendidos.get(&codigo).unwrap_or(&0.0) - *devueltos.get(&codigo).unwrap_or(&0.0),
                 4,
@@ -299,7 +252,7 @@ pub fn registrar(
             *devueltos.entry(codigo.clone()).or_insert(0.0) += cantidad;
             procesados.push((codigo, cantidad, precio, subtotal));
         }
-        if cantidad_items == 0 {
+        if procesados.is_empty() {
             return Err(Error::Validacion(
                 "No se indicaron ítems para devolver.".to_string(),
             ));
@@ -376,8 +329,7 @@ pub fn registrar(
             total_devolucion,
             procesados,
         ))
-    });
-    resultado.map_err(|error| error.a_pyerr(py))
+    })
 }
 
 pub fn cantidades_devueltas(
@@ -402,7 +354,27 @@ pub fn devolucion_registrar(
     usuario: &str,
     motivo: &str,
 ) -> PyResult<Resultado> {
-    registrar(ruta, identificador, items, fecha_iso, hora, usuario, motivo)
+    let py = identificador.py();
+    let identificador: String = identificador.str()?.extract()?;
+    let items = items
+        .try_iter()
+        .and_then(|iter| {
+            iter.map(|item| extraer_item(&item?))
+                .collect::<PyResult<Vec<_>>>()
+        })
+        .map_err(|error| Error::Validacion(error.to_string()).a_pyerr(py))?;
+    py.detach(|| {
+        registrar(
+            ruta,
+            &identificador,
+            items,
+            fecha_iso,
+            hora,
+            usuario,
+            motivo,
+        )
+    })
+    .map_err(|error| error.a_pyerr(py))
 }
 
 #[pyfunction]
