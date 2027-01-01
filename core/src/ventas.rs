@@ -252,6 +252,21 @@ pub fn venta_cantidad_item(py: Python<'_>, valor: f64) -> PyResult<f64> {
 }
 
 #[pyfunction]
+pub fn venta_cantidad_acumulada(py: Python<'_>, actual: f64, agregado: f64) -> PyResult<f64> {
+    venta_cantidad_item(py, actual + agregado)
+}
+
+#[pyfunction]
+pub fn venta_cantidad_restante(actual: f64, toda_linea: bool) -> Option<f64> {
+    let restante = actual - 1.0;
+    if toda_linea || restante <= 0.0 {
+        None
+    } else {
+        Some(restante)
+    }
+}
+
+#[pyfunction]
 pub fn venta_tiene_separadores(texto: &str) -> bool {
     texto.contains(';') || texto.contains('|')
 }

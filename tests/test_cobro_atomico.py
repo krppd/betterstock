@@ -6,7 +6,7 @@ from threading import Barrier
 
 import pytest
 
-from models.medio_pago import METODO_EFECTIVO, METODO_MP
+from models.medio_pago import METODO_EFECTIVO
 from models.producto import Producto
 from models.venta_registrada import PagoVenta
 from repositories.categoria_repositorio import CategoriaRepositorio
@@ -114,7 +114,7 @@ def test_el_cobro_revalida_el_carrito_antes_de_confirmarlo(caja, cambio):
     assert avisos == []
 
 
-def test_cobro_mixto_usa_una_transaccion_y_avisa_con_la_venta_visible(caja, motor, monkeypatch):
+def test_cobro_usa_una_transaccion_y_avisa_con_la_venta_visible(caja, motor, monkeypatch):
     base, _, ventas, avisos = caja
     trazas = []
     conectar = sqlite3.connect
@@ -129,7 +129,7 @@ def test_cobro_mixto_usa_una_transaccion_y_avisa_con_la_venta_visible(caja, moto
     with monkeypatch.context() as m:
         m.setattr(sqlite3, "connect", rastrear)
         recibo = ventas.cobrar(date.today(), pagos=(
-            PagoVenta(METODO_EFECTIVO, 20, recibido=50), PagoVenta(METODO_MP, 25)))
+            PagoVenta(METODO_EFECTIVO, 45, recibido=75),))
     if motor == "rust":
         assert len(trazas) == 1
         assert [s for s in trazas[0] if s.startswith(("BEGIN", "COMMIT", "ROLLBACK"))] == []
@@ -296,7 +296,7 @@ def test_anulacion_en_efectivo_revierte_las_entradas_si_falla_el_cambio_de_estad
 ])
 def test_devolucion_revierte_si_sqlite_ignora_una_escritura(caja, sentencia):
     base, _, ventas, _ = caja
-    venta = ventas.cobrar(date.today(), medio_pago="credito")
+    venta = ventas.cobrar(date.today(), medio_pago="mercadopago")
     with closing(sqlite3.connect(base)) as db:
         db.execute(f"CREATE TRIGGER fallo BEFORE {sentencia} BEGIN SELECT RAISE(IGNORE); END")
     anterior = _estado(base)

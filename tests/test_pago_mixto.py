@@ -203,19 +203,25 @@ def test_la_venta_legada_se_guarda_sin_pagos(tmp_path):
     assert leida.medio_pago == METODO_MP
 
 
-def test_el_cobro_mixto_guarda_los_pagos(tmp_path):
+@pytest.mark.parametrize("medio, pagos", [
+    ("debito", ()),
+    ("credito", ()),
+    ("mixto", ()),
+    ("otro", ()),
+    ("", (PagoVenta(METODO_DEBITO, TOTAL),)),
+    ("", (PagoVenta(METODO_EFECTIVO, 10000), PagoVenta(METODO_MP, 2900))),
+    ("", (PagoVenta(METODO_EFECTIVO, 10000), PagoVenta(METODO_EFECTIVO, 2900))),
+    (METODO_MP, (PagoVenta(METODO_EFECTIVO, TOTAL),)),
+])
+def test_free_rechaza_medios_fuera_de_edicion_sin_escrituras(tmp_path, medio, pagos):
     stock, ventas, estadisticas = _armar_ventas(tmp_path)
     ventas.agregar_producto("1001")
-    comprobante = ventas.cobrar(HOY, usuario="cajero", pagos=(
-        PagoVenta(METODO_EFECTIVO, 10000),
-        PagoVenta(METODO_MP, 2900, datos="p-1"),
-    ))
-    assert comprobante.medio_pago == METODO_MIXTO
-    assert comprobante.monto_recibido == 10000
-    assert comprobante.vuelto == 0
-    assert stock.buscar_producto("1001").stock_actual == 9
-    guardada = estadisticas.buscar(comprobante.identificador)
-    assert guardada.pagos == comprobante.pagos
+    with pytest.raises(ErrorValidacion, match="edición libre"):
+        ventas.cobrar(HOY, usuario="cajero", medio_pago=medio, pagos=pagos)
+    assert stock.buscar_producto("1001").stock_actual == 10
+    assert stock.listar_movimientos_recientes() == []
+    assert estadisticas.todas_las_ventas() == []
+    assert ventas.venta.total == TOTAL
 
 
 def test_el_cobro_en_efectivo_registra_el_vuelto(tmp_path):
@@ -244,16 +250,12 @@ def test_la_suma_de_los_pagos_toma_un_centavo_de_margen(tmp_path):
     _, ventas, _ = _armar_ventas(tmp_path)
     ventas.agregar_producto("1001")
     total = round(ventas.venta.total, 2)
-    comprobante = ventas.cobrar(HOY, pagos=(
-        PagoVenta(METODO_EFECTIVO, 6450),
-        PagoVenta(METODO_MP, total - 6450.01),
-    ))
-    assert len(comprobante.pagos) == 2
+    comprobante = ventas.cobrar(HOY, pagos=(PagoVenta(METODO_EFECTIVO, total - 0.01),))
+    assert len(comprobante.pagos) == 1
+    ventas.agregar_producto("1001")
     with pytest.raises(ErrorValidacion):
-        ventas.cobrar(HOY, pagos=(
-            PagoVenta(METODO_EFECTIVO, 6450),
-            PagoVenta(METODO_MP, round(total - 6450.01, 2) - 0.01),
-        ))
+        ventas.cobrar(HOY, pagos=(PagoVenta(METODO_EFECTIVO, total - 0.02),))
+
 
 
 @pytest.mark.parametrize("medio, pagos", [

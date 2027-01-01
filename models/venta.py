@@ -186,7 +186,7 @@ class Venta:
                              en_oferta=producto.en_oferta())
             self._items[producto.codigo] = item
         else:
-            item.cantidad = item.cantidad + cantidad
+            item.cantidad = nucleo.nativo.venta_cantidad_acumulada(item.cantidad, cantidad)
         return item
 
     def agregar_comodin(self, descripcion: str, cantidad: float,
@@ -209,10 +209,11 @@ class Venta:
         item = self._items.get(codigo)
         if item is None:
             raise ValueError(f"El producto {codigo} no está en la venta.")
-        if toda_linea or item.cantidad - 1 <= 0:
+        restante = nucleo.nativo.venta_cantidad_restante(item.cantidad, toda_linea)
+        if restante is None:
             del self._items[codigo]
         else:
-            item.cantidad = item.cantidad - 1
+            item.cantidad = restante
 
     def __len__(self) -> int:
         return len(self._items)

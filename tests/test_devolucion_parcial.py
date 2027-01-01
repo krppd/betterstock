@@ -675,11 +675,27 @@ def test_arqueo_cierre_resta_devolucion_si_fue_efectivo(tmp_path):
     assert cierre.esperado == 20000.0
 
 
+def _venta_historica(base, ventas, hoy, pagos):
+    import json
+
+    comprobante = ventas.cobrar(hoy, medio_pago=METODO_EFECTIVO)
+    medio = pagos[0].medio if len(pagos) == 1 else "mixto"
+    recibido = sum(p.recibido for p in pagos if p.medio == METODO_EFECTIVO)
+    datos = "P1:" + json.dumps([
+        {"medio": p.medio, "importe": p.importe, "datos": p.datos, "recibido": p.recibido}
+        for p in pagos
+    ])
+    with sqlite3.connect(base) as db:
+        db.execute("UPDATE ventas SET medio_pago=?, pagos=?, monto_recibido=?, vuelto=0 WHERE id=?",
+                   (medio, datos, recibido, comprobante.id_venta))
+    return comprobante
+
+
 def test_arqueo_cierre_no_toca_efectivo_si_fue_tarjeta(tmp_path):
     base, _, ventas, _, _, _, servicio_cierre, _ = _armar_completo(tmp_path)
     hoy = date.today()
     ventas.agregar_producto("1001", 2)
-    comprobante = ventas.cobrar(hoy, monto_recibido=20000.0, medio_pago=METODO_DEBITO)
+    comprobante = _venta_historica(base, ventas, hoy, (PagoVenta(METODO_DEBITO, 20000.0),))
 
     registrar_devolucion(
         comprobante.identificador,
@@ -720,7 +736,7 @@ def test_arqueo_turno_no_toca_efectivo_si_fue_tarjeta(tmp_path):
     hoy = date.today()
     servicio_turnos.abrir(5000.0, "cajero")
     ventas.agregar_producto("1001", 2)
-    comprobante = ventas.cobrar(hoy, monto_recibido=20000.0, medio_pago=METODO_DEBITO)
+    comprobante = _venta_historica(base, ventas, hoy, (PagoVenta(METODO_DEBITO, 20000.0),))
 
     registrar_devolucion(
         comprobante.identificador,
@@ -782,13 +798,10 @@ def test_arqueo_mixto_descuenta_solo_efectivo(tmp_path):
     base, _, ventas, _, _, _, servicio_cierre, _ = _armar_completo(tmp_path)
     hoy = date.today()
     ventas.agregar_producto("1002", 5)
-    comprobante = ventas.cobrar(
-        hoy,
-        pagos=(
-            PagoVenta(METODO_EFECTIVO, 4000.0),
-            PagoVenta(METODO_DEBITO, 6000.0),
-        ),
-    )
+    comprobante = _venta_historica(base, ventas, hoy, (
+        PagoVenta(METODO_EFECTIVO, 4000.0),
+        PagoVenta(METODO_DEBITO, 6000.0),
+    ))
     registrar_devolucion(
         comprobante.identificador,
         [{"codigo_producto": "1002", "cantidad": 1}],
@@ -805,13 +818,10 @@ def test_arqueo_mixto_cap_al_efectivo_pagado(tmp_path):
     base, _, ventas, _, _, _, servicio_cierre, _ = _armar_completo(tmp_path)
     hoy = date.today()
     ventas.agregar_producto("1002", 5)
-    comprobante = ventas.cobrar(
-        hoy,
-        pagos=(
-            PagoVenta(METODO_EFECTIVO, 4000.0),
-            PagoVenta(METODO_DEBITO, 6000.0),
-        ),
-    )
+    comprobante = _venta_historica(base, ventas, hoy, (
+        PagoVenta(METODO_EFECTIVO, 4000.0),
+        PagoVenta(METODO_DEBITO, 6000.0),
+    ))
     registrar_devolucion(
         comprobante.identificador,
         [{"codigo_producto": "1002", "cantidad": 4}],
@@ -828,7 +838,7 @@ def test_arqueo_tarjeta_no_afecta_cajon(tmp_path):
     base, _, ventas, _, _, _, servicio_cierre, _ = _armar_completo(tmp_path)
     hoy = date.today()
     ventas.agregar_producto("1002", 5)
-    comprobante = ventas.cobrar(hoy, monto_recibido=10000.0, medio_pago=METODO_DEBITO)
+    comprobante = _venta_historica(base, ventas, hoy, (PagoVenta(METODO_DEBITO, 10000.0),))
     registrar_devolucion(
         comprobante.identificador,
         [{"codigo_producto": "1002", "cantidad": 2}],
@@ -846,7 +856,7 @@ def test_arqueo_control_mismo_comportamiento_turno(tmp_path):
     hoy = date.today()
     servicio_turnos.abrir(5000.0, "cajero")
     ventas.agregar_producto("1002", 5)
-    comprobante = ventas.cobrar(hoy, monto_recibido=10000.0, medio_pago=METODO_DEBITO)
+    comprobante = _venta_historica(base, ventas, hoy, (PagoVenta(METODO_DEBITO, 10000.0),))
     registrar_devolucion(
         comprobante.identificador,
         [{"codigo_producto": "1002", "cantidad": 2}],
@@ -864,13 +874,10 @@ def test_arqueo_turno_mixto_descuenta_solo_efectivo(tmp_path):
     hoy = date.today()
     servicio_turnos.abrir(5000.0, "cajero")
     ventas.agregar_producto("1002", 5)
-    comprobante = ventas.cobrar(
-        hoy,
-        pagos=(
-            PagoVenta(METODO_EFECTIVO, 4000.0),
-            PagoVenta(METODO_DEBITO, 6000.0),
-        ),
-    )
+    comprobante = _venta_historica(base, ventas, hoy, (
+        PagoVenta(METODO_EFECTIVO, 4000.0),
+        PagoVenta(METODO_DEBITO, 6000.0),
+    ))
     registrar_devolucion(
         comprobante.identificador,
         [{"codigo_producto": "1002", "cantidad": 1}],
@@ -889,13 +896,10 @@ def test_arqueo_turno_mixto_cap_al_efectivo_pagado(tmp_path):
     hoy = date.today()
     servicio_turnos.abrir(5000.0, "cajero")
     ventas.agregar_producto("1002", 5)
-    comprobante = ventas.cobrar(
-        hoy,
-        pagos=(
-            PagoVenta(METODO_EFECTIVO, 4000.0),
-            PagoVenta(METODO_DEBITO, 6000.0),
-        ),
-    )
+    comprobante = _venta_historica(base, ventas, hoy, (
+        PagoVenta(METODO_EFECTIVO, 4000.0),
+        PagoVenta(METODO_DEBITO, 6000.0),
+    ))
     registrar_devolucion(
         comprobante.identificador,
         [{"codigo_producto": "1002", "cantidad": 4}],

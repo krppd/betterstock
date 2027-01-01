@@ -1,0 +1,115 @@
+{
+  "contract_version": 1,
+  "api_version": 1,
+  "sqlite_schema_version": 1,
+  "modules": {
+    "storage": {
+      "db_inicializar": "(ruta)",
+      "db_version_esquema": "()",
+      "backup_generar": "(ruta_origen, ruta_destino)",
+      "backup_validar": "(ruta)"
+    },
+    "catalog": {
+      "producto_listar": "(ruta)",
+      "producto_buscar": "(ruta, codigo)",
+      "producto_guardar": "(ruta, datos)",
+      "producto_eliminar": "(ruta, codigo)",
+      "producto_actualizar_precios": "(ruta, precios)",
+      "productos_stock_valorizado": "(ruta)",
+      "categoria_listar": "(ruta)",
+      "categoria_agregar": "(ruta, nombre)",
+      "cliente_guardar": "(ruta, datos)",
+      "cliente_buscar": "(ruta, codigo)",
+      "comercio_guardar": "(ruta, datos)",
+      "comercio_obtener": "(ruta)",
+      "producto_precio_vigente": "(precio_venta, precio_oferta)"
+    },
+    "auth": {
+      "usuario_autenticar": "(ruta, nombre, password, costo)",
+      "usuario_crear": "(ruta, nombre, password, permiso, costo)",
+      "usuario_cambiar_password": "(ruta, nombre, actual, nueva, costo)",
+      "codigo_generar": "(ruta, etiqueta, creado_iso)",
+      "codigo_revocar": "(ruta, identificador)"
+    },
+    "inventory": {
+      "stock_recuento_preparar": "(ruta, conteos)",
+      "stock_recuento_aplicar": "(ruta, conteos, fecha_iso, esperados=None)",
+      "stock_movimiento_registrar": "(ruta, tipo, codigo, cantidad, fecha_iso, motivo)",
+      "movimiento_filtrar": "(ruta, desde_iso=None, hasta_iso=None, tipo=None, motivo='')"
+    },
+    "sales": {
+      "venta_subtotal": "(precio, cantidad, descuento)",
+      "venta_iva_incluido": "(subtotal, alicuota)",
+      "venta_totales": "(renglones, descuento_global, recargo)",
+      "venta_validar_agregado": "(stock_actual, nombre, en_venta, cantidad)",
+      "venta_cantidad_item": "(valor)",
+      "venta_cobrar": "(ruta, datos)",
+      "venta_anular_con_codigo": "(ruta, identificador, fecha_iso, codigo, motivo, ahora_fecha_iso)",
+      "devolucion_registrar_con_codigo": "(ruta, codigo, identificador, items, fecha_iso, hora, usuario, motivo)",
+      "venta_repo_buscar": "(ruta, identificador)",
+      "venta_repo_listar": "(ruta, desde_iso=None, hasta_iso=None, dia_iso=None)",
+      "venta_medios_admitidos": "()",
+      "venta_cantidad_acumulada": "(actual, agregado)",
+      "venta_cantidad_restante": "(actual, toda_linea)"
+    },
+    "cash": {
+      "arqueo_periodo": "(ruta, desde_iso, hasta_iso, intervalo=None, con_fondo=False)",
+      "caja_registrar": "(ruta, datos)",
+      "caja_anular": "(ruta, datos)",
+      "cierre_registrar": "(ruta, fecha_iso, efectivo_declarado, notas, usuario, hora)",
+      "turno_abrir": "(ruta, fecha_iso, hora, usuario, fondo_inicial, notas)",
+      "turno_arqueo": "(ruta, turno_dto=None, ahora_fecha=None, ahora_hora=None)",
+      "turno_cerrar": "(ruta, datos)"
+    },
+    "reporting": {
+      "estadisticas_informe": "(ruta, desde_iso, hasta_iso)",
+      "fecha_rango_mes": "(anio, mes)",
+      "fecha_periodo_anterior": "(desde_iso, hasta_iso)",
+      "fecha_restar_dias": "(fecha_iso, dias)"
+    },
+    "primitives": {
+      "cantidad_redondear": "(n)",
+      "cantidad_redondear_texto": "(texto)",
+      "identificador_es_cuit_valido": "(valor)",
+      "identificador_normalizar_cuit": "(valor)",
+      "dinero_redondear": "(valor)"
+    }
+  },
+  "invariants": {
+    "ownership": "Rust owns business rules, validation, calculations, persistence and transaction boundaries; Python adapts DTOs, UI events, presentation and platform integration.",
+    "transactions": "Operations that mutate stock, sales or cash are atomic, and authorization is verified in the same native transaction.",
+    "database": "Keep historical schema and values compatible without adding the ability to execute features not available in the edition.",
+    "edition": "Each edition's Rust core supplies its own allowed operations; private-only features must not be implemented in the public core.",
+    "evolution": "Add common operations without breaking signatures; incompatible API or SQLite schema changes require a version update and migration tests."
+  },
+  "sale_input_keys": [
+    "fecha_iso",
+    "hora",
+    "lineas",
+    "descuento_global",
+    "recargo",
+    "usuario",
+    "cliente",
+    "medio_pago",
+    "datos_pago",
+    "monto_recibido",
+    "pagos",
+    "motivo"
+  ],
+  "sale_output_keys": [
+    "id_venta",
+    "total",
+    "detalle",
+    "descuento_global",
+    "recargo",
+    "monto_recibido",
+    "vuelto",
+    "estado",
+    "medio_pago",
+    "datos_pago",
+    "usuario",
+    "cliente",
+    "pagos",
+    "hubo_salidas"
+  ]
+}

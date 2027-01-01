@@ -187,7 +187,18 @@ struct VentaCalculada {
     renglones: Vec<Renglon>,
 }
 
-fn calcular_venta(datos: DatosCobro) -> Result<VentaCalculada, Error> {
+const MEDIOS_ADMITIDOS: [&str; 3] = ["efectivo", "mercadopago", "transferencia"];
+
+#[pyfunction]
+pub fn venta_medios_admitidos() -> Vec<&'static str> {
+    MEDIOS_ADMITIDOS.to_vec()
+}
+
+fn calcular_venta(mut datos: DatosCobro) -> Result<VentaCalculada, Error> {
+    datos.medio_pago = datos.medio_pago.trim().to_lowercase();
+    for (medio, _, _, _) in &mut datos.pagos {
+        *medio = medio.trim().to_lowercase();
+    }
     if datos.lineas.is_empty() {
         return Err(Error::Validacion(
             "No hay productos en la lista de venta.".to_string(),
@@ -201,6 +212,18 @@ fn calcular_venta(datos: DatosCobro) -> Result<VentaCalculada, Error> {
         || (pagos_fiado && !datos.pagos.is_empty())
     {
         return Err(Error::Validacion(AVISO_CUENTA.to_string()));
+    }
+    let permitido = |medio: &str| MEDIOS_ADMITIDOS.contains(&medio);
+    if datos.pagos.len() > 1
+        || (!datos.medio_pago.is_empty() && !permitido(&datos.medio_pago))
+        || datos.pagos.first().is_some_and(|(medio, _, _, _)| {
+            !permitido(medio) || (!datos.medio_pago.is_empty() && datos.medio_pago != *medio)
+        })
+    {
+        return Err(Error::Validacion(
+            "La edición libre solo admite un cobro en efectivo, Mercado Pago o transferencia."
+                .to_string(),
+        ));
     }
     let renglones: Vec<Renglon> = datos
         .lineas
@@ -230,45 +253,23 @@ fn calcular_venta(datos: DatosCobro) -> Result<VentaCalculada, Error> {
     let mut medio_pago = datos.medio_pago.clone();
     let mut datos_pago = datos.datos_pago.clone();
     let mut pagos = Vec::new();
-    if !datos.pagos.is_empty() {
-        for (medio, importe, datos_pago_pago, recibido) in &datos.pagos {
-            pagos.push(Pago::nuevo(
-                medio.clone(),
-                *importe,
-                datos_pago_pago.clone(),
-                *recibido,
-            )?);
-        }
-        let importes: Vec<f64> = pagos.iter().map(|pago| pago.importe).collect();
-        let (suma, coincide) = ventas::validar_pagos(importes, total);
+    if let Some((medio, importe, datos_pago_pago, recibido)) = datos.pagos.first() {
+        let pago = Pago::nuevo(medio.clone(), *importe, datos_pago_pago.clone(), *recibido)?;
+        let (suma, coincide) = ventas::validar_pagos(vec![pago.importe], total);
         if !coincide {
             return Err(Error::Validacion(format!(
                 "La suma de los pagos ({suma:.2}) no coincide con el total ({total:.2})."
             )));
         }
-        let mut medios = std::collections::HashSet::new();
-        for pago in &pagos {
-            medios.insert(pago.medio.clone());
-        }
-        medio_pago = if medios.len() == 1 {
-            pagos[0].medio.clone()
+        medio_pago = pago.medio.clone();
+        datos_pago = pago.datos.clone();
+        let (recibido, cambio) = if medio_pago == "efectivo" {
+            ventas::efectivo(vec![(pago.recibido, pago.importe)])
         } else {
-            "mixto".to_string()
+            (0.0, 0.0)
         };
-        let textos: Vec<&str> = pagos
-            .iter()
-            .filter(|pago| !pago.datos.is_empty())
-            .map(|pago| pago.datos.as_str())
-            .collect();
-        datos_pago = textos.join(" + ");
-        let efectivos: Vec<(f64, f64)> = pagos
-            .iter()
-            .filter(|pago| pago.medio == "efectivo")
-            .map(|pago| (pago.recibido, pago.importe))
-            .collect();
-        let (recibido, cambio) = ventas::efectivo(efectivos);
         monto_recibido = recibido;
-        let vuelto = cambio;
+        pagos.push(pago);
         let detalle = venta_dominio::serializar_detalle(&renglones)?;
         let pagos_json = venta_dominio::serializar_pagos(&pagos)?;
         return Ok(VentaCalculada {
@@ -277,7 +278,7 @@ fn calcular_venta(datos: DatosCobro) -> Result<VentaCalculada, Error> {
             descuento_global: datos.descuento_global,
             recargo: datos.recargo,
             monto_recibido,
-            vuelto,
+            vuelto: cambio,
             estado: "activa".to_string(),
             medio_pago,
             datos_pago,

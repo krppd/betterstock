@@ -122,10 +122,10 @@ class Producto(Entidad):
         self._codigo_barras = str(valor or "").strip()
 
     def precio_vigente(self) -> float:
-        return self._precio_oferta if self._precio_oferta > 0 else self._precio_venta
+        return float(nucleo.nativo.producto_precio_vigente(self._precio_venta, self._precio_oferta)[0])
 
     def en_oferta(self) -> bool:
-        return self._precio_oferta > 0
+        return bool(nucleo.nativo.producto_precio_vigente(self._precio_venta, self._precio_oferta)[1])
 
     @property
     def stock_actual(self) -> float:

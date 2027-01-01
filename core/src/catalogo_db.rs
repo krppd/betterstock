@@ -975,6 +975,15 @@ pub fn comercio_obtener(py: Python<'_>, ruta: &str) -> PyResult<Option<Py<PyDict
 }
 
 #[pyfunction]
+pub fn producto_precio_vigente(precio_venta: f64, precio_oferta: f64) -> (f64, bool) {
+    if precio_oferta > 0.0 {
+        (precio_oferta, true)
+    } else {
+        (precio_venta, false)
+    }
+}
+
+#[pyfunction]
 pub fn producto_validar_precio(py: Python<'_>, valor: f64, descripcion: &str) -> PyResult<f64> {
     validar_precio(valor, descripcion)
         .map(|()| valor)

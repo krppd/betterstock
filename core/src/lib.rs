@@ -124,6 +124,7 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(catalogo_db::comercio_guardar, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::comercio_obtener, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::producto_validar_precio, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogo_db::producto_precio_vigente, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::producto_validar_cantidad, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::producto_validar_alicuota, m)?)?;
     m.add_function(wrap_pyfunction!(catalogo_db::producto_cantidad_fila, m)?)?;
@@ -160,6 +161,8 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(ventas::venta_validar_descuento, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_validar_porcentaje, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_cantidad_item, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_cantidad_acumulada, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas::venta_cantidad_restante, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_tiene_separadores, m)?)?;
     m.add_function(wrap_pyfunction!(
         ventas::venta_validar_descripcion_comodin,
@@ -190,6 +193,7 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(stock::stock_movimientos_aplicar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimiento_registrar, m)?)?;
     m.add_function(wrap_pyfunction!(ventas_db::venta_cobrar, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas_db::venta_medios_admitidos, m)?)?;
     m.add_function(wrap_pyfunction!(ventas_db::venta_anular, m)?)?;
     m.add_function(wrap_pyfunction!(ventas_db::venta_anular_con_codigo, m)?)?;
     m.add_function(wrap_pyfunction!(ventas_db::venta_interpretar_codigo, m)?)?;
