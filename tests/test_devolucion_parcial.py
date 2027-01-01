@@ -860,14 +860,20 @@ def test_dialogo_cierre_turno_muestra_devoluciones_si_existen(aplicacion):
     assert not any("Devoluciones del día" in t for t in textos_sin)
 
 
-def test_error_lectura_devoluciones_registra_warning_y_no_explota(tmp_path, caplog, monkeypatch):
+def test_error_lectura_devoluciones_registra_warning_y_no_explota(
+    tmp_path, caplog, monkeypatch, motor
+):
     base, _, _, _, _, _, servicio_cierre, servicio_turnos = _armar_completo(tmp_path)
     servicio_turnos.abrir(1000.0, "cajero")
 
-    def _conectar_roto(*args, **kwargs):
-        raise sqlite3.OperationalError("error de lectura simulado")
+    if motor == "rust":
+        with sqlite3.connect(base) as db, db:
+            db.execute("ALTER TABLE devoluciones RENAME TO devoluciones_roto")
+    else:
+        def _conectar_roto(*args, **kwargs):
+            raise sqlite3.OperationalError("error de lectura simulado")
 
-    monkeypatch.setattr("services.arqueo.conectar", _conectar_roto)
+        monkeypatch.setattr("services.arqueo.conectar", _conectar_roto)
 
     with caplog.at_level("WARNING"):
         cierre = servicio_cierre.arqueo(date.today())

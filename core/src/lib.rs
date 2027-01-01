@@ -4,6 +4,7 @@ use pyo3::prelude::*;
 
 mod admin_db;
 mod arqueo;
+mod arqueo_db;
 mod backup_db;
 mod caja_db;
 mod cantidades;
@@ -55,6 +56,9 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(recuento::stock_recuento_preparar, m)?)?;
     m.add_function(wrap_pyfunction!(recuento::stock_recuento_aplicar, m)?)?;
     m.add_function(wrap_pyfunction!(arqueo::arqueo_calcular, m)?)?;
+    m.add_function(wrap_pyfunction!(arqueo_db::arqueo_periodo, m)?)?;
+    m.add_function(wrap_pyfunction!(arqueo_db::arqueo_devoluciones, m)?)?;
+    m.add_function(wrap_pyfunction!(arqueo_db::arqueo_devoluciones_detalle, m)?)?;
     m.add_function(wrap_pyfunction!(caja_db::caja_registrar, m)?)?;
     m.add_function(wrap_pyfunction!(caja_db::caja_anular, m)?)?;
     m.add_function(wrap_pyfunction!(caja_db::caja_listar, m)?)?;
