@@ -155,6 +155,41 @@ def test_free_no_deja_una_migracion_parcial_ante_esquema_conflictivo(tmp_path):
         assert db.execute("SELECT stock_actual FROM productos").fetchone() == (2.375,)
 
 
+def test_fallo_tardio_de_migracion_conserva_el_esquema_y_los_datos(tmp_path):
+    ruta = tmp_path / "anterior.db"
+    with closing(sqlite3.connect(ruta)) as db, db:
+        db.executescript("""
+            CREATE TABLE productos(codigo TEXT PRIMARY KEY, nombre TEXT, stock_actual REAL);
+            INSERT INTO productos VALUES ('A', 'Agua', 3.125);
+            CREATE TABLE ventas(id INTEGER PRIMARY KEY, detalle TEXT);
+            INSERT INTO ventas VALUES (1, 'A;Agua;2;10.00');
+            CREATE TABLE cuenta_movimientos(fecha TEXT, cliente TEXT, tipo TEXT, importe REAL);
+            INSERT INTO cuenta_movimientos VALUES ('2024-01-02', '7', 'cargo', 20);
+        """)
+        anterior = list(db.iterdump())
+    with pytest.raises(sqlite3.OperationalError, match="fecha"):
+        ProductoRepositorio(ruta).inicializar()
+    with closing(sqlite3.connect(ruta)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (0,)
+        assert list(db.iterdump()) == anterior
+    respaldo, = tmp_path.glob("anterior.db.pre-lotes-*.bak")
+    with closing(sqlite3.connect(respaldo)) as db:
+        assert list(db.iterdump()) == anterior
+
+
+def test_primera_escritura_en_base_v1_respalda_antes_de_modificar(tmp_path):
+    ruta = tmp_path / "anterior.db"
+    _base_version_1(ruta)
+    repositorio = ProductoRepositorio(ruta)
+    repositorio.actualizar_precios({"001A": 17.5})
+    repositorio.actualizar_precios({"001A": 18})
+    respaldo, = tmp_path.glob("anterior.db.pre-lotes-*.bak")
+    with closing(sqlite3.connect(respaldo)) as db:
+        assert db.execute("SELECT precio_venta, stock_actual FROM productos").fetchall() == [(0, 2.375)]
+    with closing(sqlite3.connect(ruta)) as db:
+        assert db.execute("SELECT precio_venta, identidad_lotes FROM productos").fetchall() == [(18, None)]
+
+
 def test_free_conserva_lotes_de_otra_edicion_sin_reasignarlos_a_un_codigo_reusado(tmp_path):
     ruta = tmp_path / "betterstock.db"
     _base_version_1(ruta)

@@ -1,7 +1,7 @@
 use crate::db::error_sqlite;
 use crate::errores::Error;
 use pyo3::prelude::*;
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -134,7 +134,9 @@ fn existe(conexion: &Connection, tipo: &str, nombre: &str) -> Result<bool, Error
     Ok(existe)
 }
 
-fn resguardar(conexion: &Connection, ruta: &Path) -> Result<(), Error> {
+fn resguardar(ruta: &Path) -> Result<(), Error> {
+    let conexion = Connection::open_with_flags(ruta, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(error_sqlite)?;
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| Error::Negocio(error.to_string()))?
@@ -175,27 +177,17 @@ fn resguardar(conexion: &Connection, ruta: &Path) -> Result<(), Error> {
     resultado
 }
 
-fn preparar_lotes(conexion: &mut Connection, ruta: &Path, respaldar: bool) -> Result<(), Error> {
+fn preparar_lotes(conexion: &Connection, ruta: &Path, respaldar: bool) -> Result<(), Error> {
     if existe(conexion, "index", "idx_lote_movimientos_lote")? {
         return Ok(());
     }
     if respaldar {
-        resguardar(conexion, ruta)?;
-    }
-    let transaccion = conexion
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(error_sqlite)?;
-    if existe(&transaccion, "index", "idx_lote_movimientos_lote")? {
-        transaccion.commit().map_err(error_sqlite)?;
-        return Ok(());
+        resguardar(ruta)?;
     }
     for sentencia in ESQUEMA_LOTES {
-        transaccion.execute(sentencia, []).map_err(error_sqlite)?;
+        conexion.execute(sentencia, []).map_err(error_sqlite)?;
     }
-    transaccion
-        .execute(INDICE_LOTES, [])
-        .map_err(error_sqlite)?;
-    transaccion.commit().map_err(error_sqlite)?;
+    conexion.execute(INDICE_LOTES, []).map_err(error_sqlite)?;
     Ok(())
 }
 
@@ -313,7 +305,15 @@ fn migrar_clientes(conexion: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
-pub fn inicializar_conexion(conexion: &mut Connection, ruta: &Path) -> Result<(), Error> {
+fn inicializar_conexion(conexion: &mut Connection, ruta: &Path) -> Result<(), Error> {
+    let tx = conexion
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(error_sqlite)?;
+    migrar(&tx, ruta)?;
+    tx.commit().map_err(error_sqlite)
+}
+
+fn migrar(conexion: &Connection, ruta: &Path) -> Result<(), Error> {
     let version: i64 = conexion
         .query_row("PRAGMA user_version", [], |fila| fila.get(0))
         .map_err(error_sqlite)?;
@@ -367,7 +367,7 @@ pub fn asegurar_version(conexion: &mut Connection, ruta: &str) -> Result<(), Err
     let version: i64 = conexion
         .query_row("PRAGMA user_version", [], |fila| fila.get(0))
         .map_err(error_sqlite)?;
-    if version < VERSION_ESQUEMA {
+    if version < VERSION_ESQUEMA || !existe(conexion, "index", "idx_lote_movimientos_lote")? {
         inicializar_conexion(conexion, Path::new(ruta))?;
     }
     Ok(())
