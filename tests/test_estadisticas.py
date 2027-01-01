@@ -64,18 +64,35 @@ def test_un_solo_rango_y_dos_consultas_de_devoluciones(motor, historial, monkeyp
 
     monkeypatch.setattr(sqlite3, "connect", registrar)
     assert historial.informe(DESDE, HASTA).resumen.total == 29.5
-    assert sum("FROM ventas " in s for s in sentencias) == 1
-    assert sum("FROM devoluciones " in s for s in sentencias) == 2
+    if motor == "rust":
+        assert sentencias == []
+    else:
+        assert sum("FROM ventas " in s for s in sentencias) == 1
+        assert sum("FROM devoluciones " in s for s in sentencias) == 2
 
 
 def test_panel_usa_la_misma_instantanea_si_otra_caja_devuelve(motor, historial, monkeypatch):
+    if motor == "rust":
+        def no_listar(*_args, **_kwargs):
+            raise AssertionError("el camino nativo no consulta el repositorio Python")
+        monkeypatch.setattr(VentaRepositorio, "listar_rango", no_listar)
+        with closing(sqlite3.connect(historial.base)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT INTO devoluciones(venta_id,fecha,hora,total) "
+                       "VALUES (2,?,'17:00:00',10)", (HASTA.isoformat(),))
+            informe = historial.informe(DESDE, HASTA)
+            assert informe.resumen.total == 30.5
+            assert informe.total_por_dia()[-1] == (HASTA, 16)
+            db.commit()
+        assert historial.resumen(DESDE, HASTA).total == 20.5
+        return
     listar = VentaRepositorio.listar_rango
 
     def escribir_despues_de_leer(*args, **kwargs):
         ventas = listar(*args, **kwargs)
         with closing(sqlite3.connect(historial.base)) as db, db:
             db.execute("INSERT INTO devoluciones(venta_id,fecha,hora,total) "
-                       "VALUES(2,?,'17:00:00',10)", (HASTA.isoformat(),))
+                       "VALUES (2,?,'17:00:00',10)", (HASTA.isoformat(),))
         return ventas
 
     with monkeypatch.context() as m:
@@ -84,7 +101,6 @@ def test_panel_usa_la_misma_instantanea_si_otra_caja_devuelve(motor, historial, 
     assert informe.resumen.total == 30.5
     assert informe.total_por_dia()[-1] == (HASTA, 16)
     assert historial.resumen(DESDE, HASTA).total == 20.5
-
 
 def test_informe_descarta_y_reporta_solo_la_venta_ilegible(motor, historial):
     with closing(sqlite3.connect(historial.base)) as db, db:
@@ -100,7 +116,7 @@ def test_el_informe_propaga_errores_del_nucleo(historial, monkeypatch):
         raise RuntimeError("fallo inducido")
 
     monkeypatch.setattr(nucleo, "nativo", SimpleNamespace(
-        cantidad_redondear=float, estadisticas_calcular=fallar))
+        estadisticas_informe=fallar))
     with pytest.raises(RuntimeError, match="fallo inducido"):
         historial.informe(DESDE, HASTA)
 
