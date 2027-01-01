@@ -9,6 +9,7 @@ mod devoluciones;
 mod dinero;
 mod errores;
 mod estadisticas;
+mod fecha;
 mod identificador;
 mod recuento;
 mod stock;
@@ -26,6 +27,10 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m
     )?)?;
     m.add_function(wrap_pyfunction!(identificador::identificador_tipo, m)?)?;
+    m.add_function(wrap_pyfunction!(fecha::fecha_parsear, m)?)?;
+    m.add_function(wrap_pyfunction!(fecha::fecha_rango_mes, m)?)?;
+    m.add_function(wrap_pyfunction!(fecha::fecha_restar_dias, m)?)?;
+    m.add_function(wrap_pyfunction!(fecha::fecha_periodo_anterior, m)?)?;
     m.add_function(wrap_pyfunction!(cantidades::redondear, m)?)?;
     m.add_function(wrap_pyfunction!(cantidades::stock_conteos_en_milesimas, m)?)?;
     m.add_function(wrap_pyfunction!(recuento::stock_recuento_diferencia, m)?)?;
