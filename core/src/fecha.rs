@@ -1,3 +1,4 @@
+use crate::decimal::digito;
 use pyo3::prelude::*;
 
 pub fn parse_iso(texto: &str) -> Option<(i32, u32, u32)> {
@@ -14,18 +15,7 @@ pub fn parse_iso(texto: &str) -> Option<(i32, u32, u32)> {
     let anio = texto[..4].parse::<i32>().ok()?;
     let mes = texto[5..7].parse::<u32>().ok()?;
     let dia = texto[8..].parse::<u32>().ok()?;
-    if anio < 1 || !(1..=12).contains(&mes) {
-        return None;
-    }
-    let bisiesto = (anio % 4 == 0 && anio % 100 != 0) || anio % 400 == 0;
-    let dias_mes = match mes {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if bisiesto => 29,
-        2 => 28,
-        _ => return None,
-    };
-    if dia == 0 || dia > dias_mes {
+    if anio < 1 || dia == 0 || dia > dias_del_mes(anio, mes) {
         return None;
     }
     Some((anio, mes, dia))
@@ -67,73 +57,45 @@ mod tests {
     }
 }
 
-fn parse_componentes(texto: &str, separador: char) -> Option<Vec<&str>> {
-    let partes: Vec<&str> = texto.split(separador).collect();
-    if partes.len() != 3 || partes.iter().any(|parte| parte.is_empty()) {
-        return None;
+fn dia_del_texto(texto: &str) -> Option<u32> {
+    let mut chars = texto.chars();
+    match (chars.next()?, chars.next(), chars.next()) {
+        (d @ '1'..='9', None, _) | (' ' | '0', Some(d @ '1'..='9'), None) => d.to_digit(10),
+        (d @ ('1' | '2'), Some(u), None) => Some(d.to_digit(10)? * 10 + u32::from(digito(u)?)),
+        ('3', Some(u @ ('0' | '1')), None) => Some(30 + u.to_digit(10)?),
+        _ => None,
     }
-    if !partes
-        .iter()
-        .all(|parte| parte.chars().all(|c| c.is_ascii_digit()))
-    {
-        return None;
-    }
-    Some(partes)
-}
-
-fn validar_fecha(anio: i32, mes: u32, dia: u32) -> Option<String> {
-    if !(1..=9999).contains(&anio) || !(1..=12).contains(&mes) {
-        return None;
-    }
-    let bisiesto = (anio % 4 == 0 && anio % 100 != 0) || anio % 400 == 0;
-    let dias_mes = match mes {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if bisiesto => 29,
-        2 => 28,
-        _ => return None,
-    };
-    if dia == 0 || dia > dias_mes {
-        return None;
-    }
-    Some(format!("{anio:04}-{mes:02}-{dia:02}"))
 }
 
 pub fn parsear_fecha_texto(texto: &str) -> Option<String> {
     let texto = texto.trim();
-    if texto.is_empty() {
+    let separador = if texto.contains('/') { '/' } else { '-' };
+    let (primero, resto) = texto.split_once(separador)?;
+    let (mes, ultimo) = resto.split_once(separador)?;
+    let (dia, anio) = if separador == '-' && primero.chars().count() == 4 {
+        (ultimo, primero)
+    } else {
+        (primero, ultimo)
+    };
+    let largo = anio.chars().count();
+    if largo != 4 && !(separador == '/' && largo == 2) {
         return None;
     }
-    if let Some(partes) = parse_componentes(texto, '-') {
-        if partes[0].len() == 4 {
-            let anio = partes[0].parse().ok()?;
-            let mes = partes[1].parse().ok()?;
-            let dia = partes[2].parse().ok()?;
-            return validar_fecha(anio, mes, dia);
-        }
-        if partes[2].len() == 4 {
-            let dia = partes[0].parse().ok()?;
-            let mes = partes[1].parse().ok()?;
-            let anio = partes[2].parse().ok()?;
-            return validar_fecha(anio, mes, dia);
-        }
+    let mut anio = anio
+        .chars()
+        .try_fold(0, |n, c| Some(n * 10 + i32::from(digito(c)?)))?;
+    if largo == 2 {
+        anio += if anio >= 69 { 1900 } else { 2000 };
     }
-    if let Some(partes) = parse_componentes(texto, '/') {
-        let dia = partes[0].parse().ok()?;
-        let mes = partes[1].parse().ok()?;
-        let anio = if partes[2].len() <= 2 {
-            let valor: i32 = partes[2].parse().ok()?;
-            if valor >= 69 {
-                1900 + valor
-            } else {
-                2000 + valor
-            }
-        } else {
-            partes[2].parse().ok()?
-        };
-        return validar_fecha(anio, mes, dia);
+    if mes.len() > 2 || !mes.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
     }
-    None
+    let mes: u32 = mes.parse().ok()?;
+    let dia = dia_del_texto(dia)?;
+    if anio == 0 || dia > dias_del_mes(anio, mes) {
+        return None;
+    }
+    Some(format!("{anio:04}-{mes:02}-{dia:02}"))
 }
 
 #[pyfunction]
@@ -152,9 +114,12 @@ fn dias_del_mes(anio: i32, mes: u32) -> u32 {
     }
 }
 
-fn desde_ordinal(ordinal: i32) -> Option<(i32, u32, u32)> {
-    let z = ordinal.checked_sub(719163)? + 719468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+fn desde_ordinal(numero: i32) -> Option<(i32, u32, u32)> {
+    if !(1..=ordinal(9999, 12, 31)).contains(&numero) {
+        return None;
+    }
+    let z = numero + 305;
+    let era = z / 146_097;
     let doe = z - era * 146_097;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let mut anio = yoe + era * 400;
@@ -172,7 +137,8 @@ fn desde_ordinal(ordinal: i32) -> Option<(i32, u32, u32)> {
 }
 
 #[pyfunction]
-pub fn fecha_rango_mes(anio: i32, mes: u32) -> Option<(String, String)> {
+pub fn fecha_rango_mes(anio: i32, mes: i32) -> Option<(String, String)> {
+    let mes = u32::try_from(mes).ok()?;
     if !(1..=9999).contains(&anio) || !(1..=12).contains(&mes) {
         return None;
     }
@@ -184,7 +150,7 @@ pub fn fecha_rango_mes(anio: i32, mes: u32) -> Option<(String, String)> {
 
 #[pyfunction]
 pub fn fecha_restar_dias(fecha_iso: &str, dias: i64) -> Option<String> {
-    let ordinal = ordinal_iso(fecha_iso)? as i64 - dias;
+    let ordinal = i64::from(ordinal_iso(fecha_iso)?).checked_sub(dias)?;
     let ordinal = i32::try_from(ordinal).ok()?;
     let (anio, mes, dia) = desde_ordinal(ordinal)?;
     Some(format!("{anio:04}-{mes:02}-{dia:02}"))
@@ -224,5 +190,12 @@ mod pruebas_fechas {
             fecha_periodo_anterior("2026-03-01", "2026-03-31"),
             Some(("2026-01-29".to_string(), "2026-02-28".to_string()))
         );
+    }
+
+    #[test]
+    fn rechaza_desplazamientos_extremos_sin_desbordar() {
+        for dias in [i64::MIN, i64::MAX, 1 - i64::from(i32::MAX)] {
+            assert_eq!(fecha_restar_dias("0001-01-01", dias), None);
+        }
     }
 }

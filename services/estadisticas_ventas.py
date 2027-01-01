@@ -78,12 +78,16 @@ class EstadisticasVentas:
     def del_periodo_anterior(desde: date, hasta: date) -> tuple[date, date]:
         rango = nucleo.nativo.fecha_periodo_anterior(
             desde.isoformat(), hasta.isoformat())
+        if rango is None:
+            raise OverflowError("date value out of range")
         return date.fromisoformat(rango[0]), date.fromisoformat(rango[1])
 
     @staticmethod
     def ultimos_dias(dias: int, hoy: date | None = None) -> tuple[date, date]:
         fin = hoy or date.today()
         inicio = nucleo.nativo.fecha_restar_dias(fin.isoformat(), dias - 1)
+        if inicio is None:
+            raise OverflowError("date value out of range")
         return date.fromisoformat(inicio), fin
 
     def todo_el_historial(self, hoy: date | None = None) -> tuple[date, date]:

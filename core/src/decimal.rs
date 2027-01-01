@@ -12,7 +12,7 @@ pub enum Parseado {
     NoFinito,
 }
 
-fn digito(caracter: char) -> Option<u8> {
+pub(crate) fn digito(caracter: char) -> Option<u8> {
     if caracter.is_ascii_digit() {
         return Some(caracter as u8 - b'0');
     }
