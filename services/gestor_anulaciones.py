@@ -8,6 +8,7 @@ from models.codigo_anulacion import CodigoAnulacion
 from repositories.codigo_repositorio import CodigoRepositorio
 from services.excepciones import ErrorValidacion
 from services.gestor_ventas import GestorVentas
+from utils import nucleo
 
 MENSAJE_CODIGO_INVALIDO = "El código no es válido."
 MENSAJE_SIN_MOTIVO = "Escribí el motivo de la anulación."
@@ -54,9 +55,7 @@ class GestorAnulaciones:
         encontrado = self._codigos.buscar_activo_por_codigo((codigo or "").strip())
         if encontrado is None:
             raise ErrorValidacion(MENSAJE_CODIGO_INVALIDO)
-        limpio = (motivo or "").strip()
-        if not limpio:
-            raise ErrorValidacion(MENSAJE_SIN_MOTIVO)
+        limpio = nucleo.nativo.venta_validar_motivo_anulacion(motivo or "")
         self._ultimos_faltantes = self._gestor_ventas.anular(identificador, fecha, limpio)
         if self._al_anular is not None:
             try:

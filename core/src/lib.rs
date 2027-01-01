@@ -26,6 +26,7 @@ mod usuario_db;
 mod venta_dominio;
 mod venta_modelo;
 mod ventas;
+mod ventas_db;
 
 #[pymodule]
 fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -141,6 +142,18 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(devoluciones::devolucion_registrar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimientos_aplicar, m)?)?;
     m.add_function(wrap_pyfunction!(stock::stock_movimiento_registrar, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas_db::venta_interpretar_codigo, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas_db::venta_repo_listar, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas_db::venta_repo_buscar, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas_db::venta_repo_agregar, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas_db::venta_repo_actualizar, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas_db::venta_repo_marcar_anulada, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas_db::anulacion_motivo_bloqueo, m)?)?;
+    m.add_function(wrap_pyfunction!(ventas_db::anulacion_fuera_de_plazo, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        ventas_db::venta_validar_motivo_anulacion,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(prefs::preferencias_parsear, m)?)?;
     m.add_function(wrap_pyfunction!(prefs::preferencias_serializar, m)?)?;
     m.add_function(wrap_pyfunction!(venta_modelo::venta_detalle_parsear, m)?)?;

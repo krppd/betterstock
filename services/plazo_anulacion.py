@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta
+from datetime import datetime, time
 from typing import Protocol
 
+from repositories.sqlite import ruta_db
 from services.excepciones import ErrorValidacion
+from utils import nucleo
 
 LIMITE_HORAS = 24
 MENSAJE_DIA_CERRADO = "Esta venta ya no se puede anular: el día está cerrado."
@@ -33,18 +35,20 @@ class PlazoAnulacion:
         return bool(self._cierres.ya_cerrado(dia))
 
     def fuera_de_plazo(self, venta) -> bool:
-        ahora = datetime.now()
-        momento = _momento_de(venta)
-        if momento.date() != ahora.date():
-            return momento < ahora
-        return ahora - momento > timedelta(hours=LIMITE_HORAS)
+        return bool(nucleo.nativo.anulacion_fuera_de_plazo(
+            venta.fecha.isoformat(), datetime.now().date().isoformat()))
 
     def motivo_bloqueo(self, venta) -> str:
-        if self.dia_cerrado(venta.fecha):
-            return MENSAJE_DIA_CERRADO
-        if self.fuera_de_plazo(venta):
-            return MENSAJE_PLAZO
-        return ""
+        ruta = None
+        cerrado = None
+        if self._cierres is not None:
+            cerrado = self.dia_cerrado(venta.fecha)
+            ruta_archivo = getattr(self._cierres, "ruta_archivo", None)
+            if ruta_archivo is not None:
+                ruta = str(ruta_db(ruta_archivo))
+        return nucleo.nativo.anulacion_motivo_bloqueo(
+            ruta, venta.fecha.isoformat(), bool(venta.requiere_cuenta),
+            datetime.now().date().isoformat(), cerrado)
 
     def verificar(self, venta) -> None:
         motivo = self.motivo_bloqueo(venta)
