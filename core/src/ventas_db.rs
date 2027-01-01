@@ -1,3 +1,4 @@
+use crate::caja_db::dia_cerrado;
 use crate::db;
 use crate::dinero::{centavos, desde_centavos};
 use crate::errores::Error;
@@ -388,29 +389,44 @@ pub fn cobrar(ruta: &str, datos: DatosCobro) -> Result<ResultadoCobro, Error> {
     })
 }
 
+const CON_DEVOLUCIONES: &str = "No se puede anular una venta con devoluciones activas.";
+
+fn tiene_devoluciones(tx: &Transaction<'_>, id: i64) -> Result<bool, Error> {
+    tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM devoluciones WHERE venta_id = ? AND anulada IS NOT 1)",
+        [id],
+        |fila| fila.get(0),
+    )
+    .map_err(db::error_sqlite)
+}
+
 fn motivo_bloqueo(
-    tx: &Transaction<'_>,
-    venta: &Venta,
+    tx: Option<&Transaction<'_>>,
+    id: Option<i64>,
+    fecha: &str,
+    requiere_cuenta: bool,
     ahora_fecha_iso: &str,
-) -> Result<Option<String>, Error> {
-    if venta.requiere_cuenta {
-        return Ok(Some(AVISO_CUENTA.to_string()));
+    cerrado: Option<bool>,
+) -> Result<&'static str, Error> {
+    if requiere_cuenta {
+        return Ok(AVISO_CUENTA);
     }
-    let cerrado: Option<i64> = tx
-        .query_row(
-            "SELECT 1 FROM cierres WHERE fecha = ? LIMIT 1",
-            [venta.fecha.as_str()],
-            |fila| fila.get::<_, i64>(0),
-        )
-        .optional()
-        .map_err(db::error_sqlite)?;
-    if cerrado.is_some() {
-        return Ok(Some(MENSAJE_DIA_CERRADO.to_string()));
+    let cerrado = match (cerrado, tx) {
+        (None, Some(tx)) => dia_cerrado(tx, fecha)?,
+        _ => cerrado.unwrap_or(false),
+    };
+    if cerrado {
+        return Ok(MENSAJE_DIA_CERRADO);
     }
-    if venta.fecha.as_str() < ahora_fecha_iso {
-        return Ok(Some(MENSAJE_PLAZO.to_string()));
+    if anulacion_fuera_de_plazo(fecha, ahora_fecha_iso) {
+        return Ok(MENSAJE_PLAZO);
     }
-    Ok(None)
+    if let (Some(tx), Some(id)) = (tx, id)
+        && tiene_devoluciones(tx, id)?
+    {
+        return Ok(CON_DEVOLUCIONES);
+    }
+    Ok("")
 }
 
 pub fn anular(
@@ -429,8 +445,16 @@ pub fn anular(
         if venta.anulada() {
             return Err(Error::Validacion("La venta ya estaba anulada.".to_string()));
         }
-        if let Some(bloqueo) = motivo_bloqueo(tx, &venta, ahora_fecha_iso)? {
-            return Err(Error::Validacion(bloqueo));
+        let bloqueo = motivo_bloqueo(
+            Some(tx),
+            venta.id,
+            &venta.fecha,
+            venta.requiere_cuenta,
+            ahora_fecha_iso,
+            None,
+        )?;
+        if !bloqueo.is_empty() {
+            return Err(Error::Validacion(bloqueo.to_string()));
         }
         let mut texto_anulacion = format!("Anulación {}", venta.identificador());
         if !motivo.trim().is_empty() {
@@ -519,7 +543,7 @@ pub fn venta_anular(
     motivo: &str,
     ahora_fecha_iso: &str,
 ) -> PyResult<(Vec<String>, bool)> {
-    anular(ruta, identificador, fecha_iso, motivo, ahora_fecha_iso)
+    py.detach(|| anular(ruta, identificador, fecha_iso, motivo, ahora_fecha_iso))
         .map_err(|error| error.a_pyerr(py))
 }
 
@@ -783,6 +807,9 @@ pub fn venta_repo_actualizar(
             return Err(Error::Valor(AVISO_CUENTA.to_string()));
         }
         let id = venta.id.unwrap_or_default();
+        if valores[8].trim().eq_ignore_ascii_case("anulada") && tiene_devoluciones(tx, id)? {
+            return Err(Error::Valor(CON_DEVOLUCIONES.to_string()));
+        }
         tx.execute(
             "UPDATE ventas SET fecha=?, hora=?, total=?, detalle=?, descuento_global=?, \
              recargo=?, monto_recibido=?, vuelto=?, estado=?, medio_pago=?, datos_pago=?, \
@@ -812,7 +839,7 @@ pub fn venta_repo_actualizar(
 }
 
 #[pyfunction]
-#[pyo3(signature = (ruta=None, fecha_iso="", requiere_cuenta=false, ahora_fecha_iso="", dia_cerrado=None))]
+#[pyo3(signature = (ruta=None, fecha_iso="", requiere_cuenta=false, ahora_fecha_iso="", dia_cerrado=None, id_venta=None))]
 pub fn anulacion_motivo_bloqueo(
     py: Python<'_>,
     ruta: Option<&str>,
@@ -820,38 +847,23 @@ pub fn anulacion_motivo_bloqueo(
     requiere_cuenta: bool,
     ahora_fecha_iso: &str,
     dia_cerrado: Option<bool>,
-) -> PyResult<String> {
-    if requiere_cuenta {
-        return Ok(AVISO_CUENTA.to_string());
-    }
-    let cerrado = match dia_cerrado {
-        Some(valor) => valor,
-        None => {
-            if let Some(ruta) = ruta {
-                db::leer(ruta, |tx| {
-                    let existe: Option<i64> = tx
-                        .query_row(
-                            "SELECT 1 FROM cierres WHERE fecha = ? LIMIT 1",
-                            [fecha_iso],
-                            |fila| fila.get(0),
-                        )
-                        .optional()
-                        .map_err(db::error_sqlite)?;
-                    Ok(existe.is_some())
-                })
-                .map_err(|error| error.a_pyerr(py))?
-            } else {
-                false
-            }
-        }
+    id_venta: Option<i64>,
+) -> PyResult<&'static str> {
+    let consultar = |tx: Option<&Transaction<'_>>| {
+        motivo_bloqueo(
+            tx,
+            id_venta,
+            fecha_iso,
+            requiere_cuenta,
+            ahora_fecha_iso,
+            dia_cerrado,
+        )
     };
-    if cerrado {
-        return Ok(MENSAJE_DIA_CERRADO.to_string());
+    match ruta {
+        Some(ruta) => db::leer(ruta, |tx| consultar(Some(tx))),
+        None => consultar(None),
     }
-    if fecha_iso < ahora_fecha_iso {
-        return Ok(MENSAJE_PLAZO.to_string());
-    }
-    Ok(String::new())
+    .map_err(|error| error.a_pyerr(py))
 }
 
 #[pyfunction]
@@ -872,6 +884,9 @@ pub fn venta_repo_marcar_anulada(py: Python<'_>, ruta: &str, id_venta: i64) -> P
         let venta = Venta::desde_campos(campos).map_err(Error::Valor)?;
         if venta.requiere_cuenta {
             return Err(Error::Valor(AVISO_CUENTA.to_string()));
+        }
+        if tiene_devoluciones(tx, id_venta)? {
+            return Err(Error::Valor(CON_DEVOLUCIONES.to_string()));
         }
         let cambios = tx
             .execute(

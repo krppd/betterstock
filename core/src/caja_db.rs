@@ -30,7 +30,7 @@ fn valor_bool(valor: &Value) -> bool {
     }
 }
 
-fn dia_cerrado(tx: &Transaction<'_>, fecha_iso: &str) -> Result<bool, Error> {
+pub(crate) fn dia_cerrado(tx: &Transaction<'_>, fecha_iso: &str) -> Result<bool, Error> {
     let existe: Option<i64> = tx
         .query_row(
             "SELECT 1 FROM cierres WHERE fecha = ? LIMIT 1",

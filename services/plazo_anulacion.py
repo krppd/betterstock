@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import datetime
+from pathlib import Path
 from typing import Protocol
 
 from repositories.sqlite import ruta_db
@@ -16,15 +17,6 @@ class ConsultaCierres(Protocol):
     def ya_cerrado(self, dia) -> bool: ...
 
 
-def _momento_de(venta) -> datetime:
-    hora = str(venta.hora or "")
-    try:
-        momento_hora = datetime.strptime(hora, "%H:%M:%S").time()
-    except ValueError:
-        momento_hora = time(0, 0)
-    return datetime.combine(venta.fecha, momento_hora)
-
-
 class PlazoAnulacion:
     def __init__(self, cierres: ConsultaCierres | None = None) -> None:
         self._cierres = cierres
@@ -38,17 +30,13 @@ class PlazoAnulacion:
         return bool(nucleo.nativo.anulacion_fuera_de_plazo(
             venta.fecha.isoformat(), datetime.now().date().isoformat()))
 
-    def motivo_bloqueo(self, venta) -> str:
-        ruta = None
-        cerrado = None
-        if self._cierres is not None:
-            cerrado = self.dia_cerrado(venta.fecha)
-            ruta_archivo = getattr(self._cierres, "ruta_archivo", None)
-            if ruta_archivo is not None:
-                ruta = str(ruta_db(ruta_archivo))
+    def motivo_bloqueo(self, venta, base: Path | None = None) -> str:
+        origen = base or getattr(self._cierres, "ruta_archivo", None)
+        ruta = str(ruta_db(origen)) if origen is not None else None
+        cerrado = self.dia_cerrado(venta.fecha) if ruta is None else None
         return nucleo.nativo.anulacion_motivo_bloqueo(
             ruta, venta.fecha.isoformat(), bool(venta.requiere_cuenta),
-            datetime.now().date().isoformat(), cerrado)
+            datetime.now().date().isoformat(), cerrado, venta.id_venta)
 
     def verificar(self, venta) -> None:
         motivo = self.motivo_bloqueo(venta)

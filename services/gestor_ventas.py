@@ -158,7 +158,7 @@ class GestorVentas:
         return faltantes
 
     def motivo_bloqueo_anulacion(self, venta: VentaRegistrada) -> str:
-        return self._plazo.motivo_bloqueo(venta)
+        return self._plazo.motivo_bloqueo(venta, self._estadisticas.base)
 
     def nueva_venta(self) -> None:
         self._venta.vaciar()

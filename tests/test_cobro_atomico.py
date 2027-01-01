@@ -381,3 +381,76 @@ def test_devolver_milesimas_usa_la_misma_cantidad_en_stock_detalle_y_total(caja)
         assert db.execute("SELECT stock_actual FROM productos WHERE codigo='A'").fetchone() == (.876,)
         assert db.execute("SELECT cantidad FROM movimientos WHERE tipo='Entrada'").fetchall() == [(.001,)]
         assert db.execute("SELECT cantidad,subtotal FROM devolucion_items").fetchall() == [(.001, .02)]
+
+
+@pytest.mark.parametrize("operaciones", [
+    ("anular", "anular"), ("devolver", "devolver"), ("devolver", "anular"),
+])
+def test_dos_cajas_no_reponen_dos_veces_las_mismas_unidades(caja, operaciones):
+    base, _, ventas, _ = caja
+    hoy = date.today()
+    venta = ventas.cobrar(hoy, medio_pago=METODO_EFECTIVO)
+    inicio = Barrier(2)
+
+    def ejecutar(operacion):
+        _, otra = _ventas(base)
+        inicio.wait(timeout=5)
+        try:
+            if operacion == "anular":
+                otra.anular(venta.referencia, hoy)
+            else:
+                registrar_devolucion(venta.referencia, {"A": 1.125}, motivo="Cambio", base=base)
+        except ErrorValidacion as error:
+            assert any(texto in str(error) for texto in ("anulada", "más cantidad", "devoluciones"))
+            return None
+        return operacion
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        resultados = list(pool.map(ejecutar, operaciones))
+    assert resultados.count(None) == 1
+    anulada = "anular" in resultados
+    assert VentaRepositorio(base).buscar(venta.referencia).anulada is anulada
+    assert cantidades_devueltas(venta.referencia, base) == ({} if anulada else {"A": 1.125})
+    with closing(sqlite3.connect(base)) as db:
+        assert db.execute("SELECT codigo, stock_actual FROM productos ORDER BY codigo").fetchall() == [
+            ("A", 2), ("B", 2 if anulada else .875)]
+        assert db.execute("SELECT COUNT(*) FROM movimientos WHERE tipo='Entrada'").fetchone() == (
+            2 if anulada else 1,)
+
+
+@pytest.mark.parametrize("operacion", ["gestor", "marcar", "actualizar", "aviso"])
+def test_no_se_anula_una_venta_que_ya_tiene_devoluciones(caja, operacion):
+    base, _, ventas, avisos = caja
+    hoy = date.today()
+    venta = ventas.cobrar(hoy, medio_pago=METODO_EFECTIVO)
+    registrar_devolucion(venta.referencia, {"A": .125}, motivo="Cambio", base=base)
+    anterior = _estado(base), _devoluciones(base)
+    repo = VentaRepositorio(base)
+    if operacion == "aviso":
+        assert "devoluciones" in ventas.motivo_bloqueo_anulacion(venta)
+    elif operacion == "gestor":
+        with pytest.raises(ErrorValidacion, match="devoluciones"):
+            ventas.anular(venta.referencia, hoy)
+    elif operacion == "marcar":
+        with pytest.raises(ValueError, match="devoluciones"):
+            repo.marcar_anulada(venta.id_venta)
+    else:
+        venta.anular()
+        with pytest.raises(ValueError, match="devoluciones"):
+            repo.actualizar(venta)
+    assert (_estado(base), _devoluciones(base)) == anterior
+    assert len(avisos) == 1
+    assert EstadisticasVentas(repo).resumen(hoy, hoy).total == 42.5
+
+
+def test_una_devolucion_anulada_no_bloquea_la_anulacion_de_venta(caja):
+    base, _, ventas, _ = caja
+    hoy = date.today()
+    venta = ventas.cobrar(hoy, medio_pago=METODO_EFECTIVO)
+    with closing(sqlite3.connect(base)) as db, db:
+        db.execute("INSERT INTO devoluciones(venta_id,fecha,hora,total,anulada)"
+                   " VALUES(?,?,'12:00:00',10,1)", (venta.id_venta, hoy.isoformat()))
+    assert ventas.motivo_bloqueo_anulacion(venta) == ""
+    ventas.anular(venta.referencia, hoy)
+    assert VentaRepositorio(base).buscar(venta.referencia).anulada
+    assert len(_devoluciones(base)[0]) == 1
