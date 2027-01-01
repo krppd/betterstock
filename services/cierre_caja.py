@@ -1,17 +1,22 @@
-
 from __future__ import annotations
 
 import sys
 import warnings
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
+import logging
 
 from models.cierre import Cierre, CierreRegistrado
 from repositories.cierre_repositorio import CierreRepositorio
 from services import arqueo
 from services.backup import ServicioBackup
 from services.estadisticas_ventas import EstadisticasVentas
-from utils.formato import diferencia as diferencia_montos
+from services.excepciones import ErrorValidacion
+from repositories.sqlite import ruta_db
+from utils import nucleo
+
+
+logger = logging.getLogger(__name__)
 
 
 class ErrorCierre(ValueError):
@@ -43,18 +48,23 @@ class ServicioCierre:
         self._cierres.inicializar()
 
     def ya_cerrado(self, dia: date) -> bool:
-        return self._cierres.ya_cerrado(dia)
+        return nucleo.nativo.cierre_ya_cerrado(
+            str(ruta_db(self._cierres.ruta_archivo)), dia.isoformat())
 
     def arqueo(self, dia: date) -> Cierre:
-        ventas = [v for v in self._estadisticas.ventas_del_dia(dia) if not v.anulada]
-        movimientos = self._caja.listar_del_dia(dia) if self._caja else []
-        devoluciones = arqueo.devoluciones(self._cierres.ruta_archivo, dia, dia)
-        resumen = arqueo.calcular(ventas, movimientos, devoluciones)
+        datos = nucleo.nativo.arqueo_periodo(
+            str(ruta_db(self._cierres.ruta_archivo)),
+            dia.isoformat(), dia.isoformat(), None, False)
+        if datos["advertencia"]:
+            logger.warning(
+                "No se pudieron leer las devoluciones para el arqueo: %s",
+                datos["advertencia"])
+        resumen = arqueo.resumen_nativo(datos)
         return Cierre(
             fecha=dia,
             esperado_por_medio=resumen.medios,
             efectivo_declarado=resumen.medios.efectivo,
-            cantidad_ventas=len(ventas),
+            cantidad_ventas=datos["cantidad_ventas"],
             ventas_efectivo=resumen.ventas_efectivo,
             egresos=resumen.egresos,
             ingresos=resumen.ingresos,
@@ -63,23 +73,19 @@ class ServicioCierre:
 
     def cerrar(self, dia: date, efectivo_declarado: float, notas: str = "",
                usuario: str = "") -> CierreRegistrado:
-        if self._cierres.ya_cerrado(dia):
-            raise ErrorCierre("Ese día ya tiene un cierre guardado.")
-
-        base = self.arqueo(dia)
-        diferencia = float(diferencia_montos(efectivo_declarado, base.esperado_por_medio.efectivo))
-        cierre = Cierre(
-            fecha=dia,
-            esperado_por_medio=base.esperado_por_medio,
-            efectivo_declarado=efectivo_declarado,
-            sobrante=max(diferencia, 0.0),
-            faltante=max(-diferencia, 0.0),
-            diferencia=diferencia,
-            notas=notas.strip(),
-            cantidad_ventas=base.cantidad_ventas,
-        )
-        registro = CierreRegistrado.desde_cierre(cierre, usuario)
-        self._cierres.agregar(registro)
+        try:
+            datos = nucleo.nativo.cierre_registrar(
+                str(ruta_db(self._cierres.ruta_archivo)),
+                dia.isoformat(), efectivo_declarado, notas, usuario,
+                datetime.now().strftime("%H:%M:%S"))
+        except (ErrorValidacion, ValueError) as error:
+            raise ErrorCierre(str(error)) from error
+        registro = CierreRegistrado(
+            dia, datos["hora"], datos["cantidad_ventas"],
+            datos["total_esperado"], datos["efectivo_esperado"],
+            datos["declarado"], datos["diferencia"], datos["sobrante"],
+            datos["faltante"], datos["notas"], datos["medios"],
+            datos["usuario"])
         self.ultimo_backup = self._guardar_backup()
         return registro
 
