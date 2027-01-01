@@ -5,27 +5,8 @@ from pathlib import Path
 
 from config import DATA_DIR
 from models.turno import Turno
-from repositories.sqlite import a_iso, conectar, de_iso, ruta_db
-
-
-def _fila(fila) -> dict[str, str]:
-    datos = {clave: "" if fila[clave] is None else str(fila[clave])
-             for clave in Turno.COLUMNAS}
-    datos["fecha_apertura"] = de_iso(datos["fecha_apertura"])
-    if datos["fecha_cierre"]:
-        datos["fecha_cierre"] = de_iso(datos["fecha_cierre"])
-    return datos
-
-
-_COLUMNAS = (
-    "id, fecha_apertura, hora_apertura, usuario_apertura, fondo_inicial,"
-    " fecha_cierre, hora_cierre, usuario_cierre, cantidad_ventas,"
-    " total_esperado, efectivo_esperado, declarado, diferencia, sobrante,"
-    " faltante, medios, notas, estado"
-)
-
-_COLUMNAS_INSERT = tuple(
-    columna for columna in Turno.COLUMNAS if columna != "id")
+from repositories.sqlite import a_iso, ruta_db
+from utils import nucleo
 
 
 class TurnoRepositorio:
@@ -41,55 +22,35 @@ class TurnoRepositorio:
         return Turno.COLUMNAS
 
     def inicializar(self) -> None:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        conexion.close()
+        nucleo.nativo.db_inicializar(str(ruta_db(self._ruta_archivo)))
 
     def listar(self) -> list[Turno]:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            filas = conexion.execute(
-                f"SELECT {_COLUMNAS} FROM turnos ORDER BY id"
-            ).fetchall()
-        finally:
-            conexion.close()
         turnos: list[Turno] = []
-        for fila in filas:
+        for fila in nucleo.nativo.turno_repo_listar(
+                str(ruta_db(self._ruta_archivo))):
             try:
-                turnos.append(Turno.from_dict(_fila(fila)))
+                turnos.append(Turno.from_dict(fila))
             except ValueError:
                 continue
         return turnos
 
     def buscar(self, id_turno: int) -> Turno | None:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            fila = conexion.execute(
-                f"SELECT {_COLUMNAS} FROM turnos WHERE id = ?",
-                (int(id_turno),),
-            ).fetchone()
-        finally:
-            conexion.close()
+        fila = nucleo.nativo.turno_repo_buscar(
+            str(ruta_db(self._ruta_archivo)), int(id_turno))
         if fila is None:
             return None
         try:
-            return Turno.from_dict(_fila(fila))
+            return Turno.from_dict(fila)
         except ValueError:
             return None
 
     def abierto(self) -> Turno | None:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            fila = conexion.execute(
-                f"SELECT {_COLUMNAS} FROM turnos"
-                " WHERE estado = ? ORDER BY id DESC LIMIT 1",
-                (Turno.ESTADO_ABIERTO,),
-            ).fetchone()
-        finally:
-            conexion.close()
+        fila = nucleo.nativo.turno_repo_abierto(
+            str(ruta_db(self._ruta_archivo)))
         if fila is None:
             return None
         try:
-            return Turno.from_dict(_fila(fila))
+            return Turno.from_dict(fila)
         except ValueError:
             return None
 
@@ -98,18 +59,9 @@ class TurnoRepositorio:
             raise ValueError("El turno ya tiene un número asignado.")
         datos = turno.to_dict()
         datos["fecha_apertura"] = a_iso(datos["fecha_apertura"])
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            marcadores = ", ".join("?" for _ in _COLUMNAS_INSERT)
-            cursor = conexion.execute(
-                f"INSERT INTO turnos({', '.join(_COLUMNAS_INSERT)})"
-                f" VALUES ({marcadores})",
-                tuple(datos[columna] for columna in _COLUMNAS_INSERT),
-            )
-            turno.asignar_id(cursor.lastrowid)
-            conexion.commit()
-        finally:
-            conexion.close()
+        identificador = nucleo.nativo.turno_repo_agregar(
+            str(ruta_db(self._ruta_archivo)), datos)
+        turno.asignar_id(identificador)
 
     def actualizar(self, turno: Turno) -> None:
         if turno.id_turno is None:
@@ -118,18 +70,9 @@ class TurnoRepositorio:
         datos["fecha_apertura"] = a_iso(datos["fecha_apertura"])
         if datos["fecha_cierre"]:
             datos["fecha_cierre"] = a_iso(datos["fecha_cierre"])
-        asignaciones = ", ".join(
-            f"{columna} = ?" for columna in _COLUMNAS_INSERT)
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            conexion.execute(
-                f"UPDATE turnos SET {asignaciones} WHERE id = ?",
-                (*tuple(datos[columna] for columna in _COLUMNAS_INSERT),
-                 turno.id_turno),
-            )
-            conexion.commit()
-        finally:
-            conexion.close()
+        datos["id_turno"] = str(turno.id_turno)
+        nucleo.nativo.turno_repo_actualizar(
+            str(ruta_db(self._ruta_archivo)), datos)
 
     def historial(self, limite: int | None = None) -> list[Turno]:
         turnos = list(reversed(self.listar()))

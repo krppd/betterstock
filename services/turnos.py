@@ -1,17 +1,45 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
+import logging
 
 from models.turno import ArqueoTurno, Turno
-from models.usuario import Usuario
 from repositories.turno_repositorio import TurnoRepositorio
 from repositories.venta_repositorio import VentaRepositorio
+from repositories.sqlite import ruta_db
 from services import arqueo
-from utils.formato import diferencia as diferencia_montos
+from services.excepciones import ErrorValidacion
+from utils import nucleo
+
+
+logger = logging.getLogger(__name__)
 
 
 class ErrorTurno(ValueError):
     pass
+
+
+def _turno_desde_nativo(datos: dict) -> Turno:
+    return Turno(
+        date.fromisoformat(datos["fecha_apertura"]),
+        datos["hora_apertura"],
+        datos["usuario_apertura"],
+        datos["fondo_inicial"],
+        date.fromisoformat(datos["fecha_cierre"]) if datos["fecha_cierre"] else None,
+        datos["hora_cierre"],
+        datos["usuario_cierre"],
+        datos["cantidad_ventas"],
+        datos["total_esperado"],
+        datos["efectivo_esperado"],
+        datos["declarado"],
+        datos["diferencia"],
+        datos["sobrante"],
+        datos["faltante"],
+        datos["medios"],
+        datos["notas"],
+        datos["estado"],
+        id_turno=datos["id_turno"],
+    )
 
 
 class ServicioTurnos:
@@ -32,40 +60,50 @@ class ServicioTurnos:
         self._turnos.inicializar()
 
     def abierto(self) -> Turno | None:
-        return self._turnos.abierto()
+        datos = nucleo.nativo.turno_abierto(
+            str(ruta_db(self._turnos.ruta_archivo)))
+        return _turno_desde_nativo(datos) if datos is not None else None
 
     def abrir(self, fondo_inicial: float, usuario: str,
              notas: str = "") -> Turno:
-        turno_abierto = self.abierto()
-        if turno_abierto is not None:
-            raise ErrorTurno(
-                "Ya hay un turno abierto por "
-                f"{turno_abierto.usuario_apertura or 'otro usuario'}.")
-        if fondo_inicial < 0:
-            raise ErrorTurno("El fondo inicial no puede ser negativo.")
         momento = datetime.now()
-        turno = Turno(
-            momento.date(), momento.strftime("%H:%M:%S"), usuario,
-            fondo_inicial, notas=notas)
-        self._turnos.agregar(turno)
-        return turno
+        hora = momento.strftime("%H:%M:%S")
+        try:
+            identificador = nucleo.nativo.turno_abrir(
+                str(ruta_db(self._turnos.ruta_archivo)),
+                momento.date().isoformat(), hora, usuario,
+                fondo_inicial, notas)
+        except (ErrorValidacion, ValueError) as error:
+            raise ErrorTurno(str(error)) from error
+        return Turno(
+            momento.date(), hora, usuario, fondo_inicial,
+            notas=notas, id_turno=identificador)
 
     def arqueo(self, turno: Turno | None = None) -> ArqueoTurno:
-        turno = turno if turno is not None else self.abierto()
+        momento = datetime.now()
+        datos_turno = None
+        if turno is not None:
+            datos_turno = (
+                turno.fecha_apertura.isoformat(), turno.hora_apertura,
+                turno.fondo_inicial,
+                turno.fecha_cierre.isoformat() if turno.fecha_cierre else None,
+                turno.hora_cierre, turno.cerrado)
+        try:
+            datos = nucleo.nativo.turno_arqueo(
+                str(ruta_db(self._turnos.ruta_archivo)),
+                datos_turno, momento.date().isoformat(),
+                momento.strftime("%H:%M:%S"))
+        except (ErrorValidacion, ValueError) as error:
+            raise ErrorTurno(str(error)) from error
+        if datos["advertencia"]:
+            logger.warning(
+                "No se pudieron leer las devoluciones para el arqueo de turno: %s",
+                datos["advertencia"])
         if turno is None:
-            raise ErrorTurno("No hay un turno abierto.")
-        intervalo = turno.intervalo(datetime.now())
-        desde, hasta = intervalo.inicio[0], intervalo.fin[0]
-        ventas = [
-            venta for venta in self._ventas.listar_rango(desde, hasta)
-            if not venta.anulada and intervalo.contiene(venta.fecha, venta.hora)
-        ]
-        movimientos = self._caja.listar_intervalo(intervalo) if self._caja else []
-        devoluciones = arqueo.devoluciones(self._turnos.ruta_archivo, desde, hasta, intervalo.contiene)
-        resumen = arqueo.calcular(
-            ventas, movimientos, devoluciones, con_fondo=turno.fondo_inicial > 0)
+            turno = _turno_desde_nativo(datos["turno"])
+        resumen = arqueo.resumen_nativo(datos)
         return ArqueoTurno(
-            turno, resumen.medios, len(ventas),
+            turno, resumen.medios, datos["cantidad_ventas"],
             ventas_efectivo_brutas=resumen.ventas_efectivo,
             egresos=resumen.egresos,
             ingresos=resumen.ingresos,
@@ -74,24 +112,25 @@ class ServicioTurnos:
 
     def cerrar(self, declarado: float, usuario: str, permiso: str,
                notas: str = "") -> Turno:
-        turno = self.abierto()
-        if turno is None:
-            raise ErrorTurno("No hay un turno abierto.")
-        if (turno.usuario_apertura
-                and not Usuario.es_admin(permiso)
-                and turno.usuario_apertura.casefold() != usuario.strip().casefold()):
-            raise ErrorTurno(
-                "Solo quien abrió el turno o un administrador puede cerrarlo.")
-        arqueo = self.arqueo(turno)
-        diferencia = float(diferencia_montos(
-            declarado, arqueo.efectivo_esperado))
-        turno.cerrar(datetime.now(), usuario, arqueo, declarado, diferencia, notas)
-        self._turnos.actualizar(turno)
-        return turno
+        momento = datetime.now()
+        try:
+            datos = nucleo.nativo.turno_cerrar(
+                str(ruta_db(self._turnos.ruta_archivo)),
+                {
+                    "declarado": declarado,
+                    "usuario": usuario,
+                    "permiso": permiso,
+                    "notas": notas,
+                    "ahora_fecha": momento.date().isoformat(),
+                    "ahora_hora": momento.strftime("%H:%M:%S"),
+                })
+        except (ErrorValidacion, ValueError) as error:
+            raise ErrorTurno(str(error)) from error
+        return _turno_desde_nativo(datos)
 
     def historial(self, limite: int | None = 30) -> list[Turno]:
         return self._turnos.historial(limite)
 
     def sugerir_fondo(self) -> float:
-        cerrados = [turno for turno in self._turnos.listar() if turno.cerrado]
-        return cerrados[-1].declarado if cerrados else 0.0
+        return float(nucleo.nativo.turno_sugerir_fondo(
+            str(ruta_db(self._turnos.ruta_archivo))))

@@ -65,6 +65,16 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(cierre_db::cierre_repo_listar, m)?)?;
     m.add_function(wrap_pyfunction!(cierre_db::cierre_repo_del_dia, m)?)?;
     m.add_function(wrap_pyfunction!(cierre_db::cierre_repo_agregar, m)?)?;
+    m.add_function(wrap_pyfunction!(cierre_db::turno_abrir, m)?)?;
+    m.add_function(wrap_pyfunction!(cierre_db::turno_abierto, m)?)?;
+    m.add_function(wrap_pyfunction!(cierre_db::turno_arqueo, m)?)?;
+    m.add_function(wrap_pyfunction!(cierre_db::turno_sugerir_fondo, m)?)?;
+    m.add_function(wrap_pyfunction!(cierre_db::turno_cerrar, m)?)?;
+    m.add_function(wrap_pyfunction!(cierre_db::turno_repo_listar, m)?)?;
+    m.add_function(wrap_pyfunction!(cierre_db::turno_repo_buscar, m)?)?;
+    m.add_function(wrap_pyfunction!(cierre_db::turno_repo_abierto, m)?)?;
+    m.add_function(wrap_pyfunction!(cierre_db::turno_repo_agregar, m)?)?;
+    m.add_function(wrap_pyfunction!(cierre_db::turno_repo_actualizar, m)?)?;
     m.add_function(wrap_pyfunction!(caja_db::caja_registrar, m)?)?;
     m.add_function(wrap_pyfunction!(caja_db::caja_anular, m)?)?;
     m.add_function(wrap_pyfunction!(caja_db::caja_listar, m)?)?;
