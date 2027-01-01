@@ -237,16 +237,16 @@ def test_una_venta_historica_con_deuda_solo_se_puede_consultar(caja, medio, pago
     ventana.anular_venta()
     ventana.devolucion_parcial()
     assert len(mensajes) == 2 and all("Mensual" in m for m in mensajes)
-    anterior = _estado(base)
     servicio = ServicioDevoluciones(base)
-    monkeypatch.setattr(servicio._codigos, "buscar_activo_por_codigo", lambda _: object())
+    _, codigo_valido = servicio._codigos.generar("Supervisor")
+    anterior = _estado(base)
     for clave in (venta.identificador, venta.id_venta):
         with pytest.raises(ErrorValidacion, match="Mensual"):
             ventas.anular(clave, hoy)
         with pytest.raises(ErrorValidacion, match="Mensual"):
             registrar_devolucion(clave, {"A": 1}, motivo="Prueba", base=base)
         with pytest.raises(ErrorValidacion, match="Mensual"):
-            servicio.registrar_con_codigo(clave, {"A": 1}, "caja", "Prueba", "ficticio")
+            servicio.registrar_con_codigo(clave, {"A": 1}, "caja", "Prueba", codigo_valido)
     with pytest.raises(ValueError, match="Mensual"):
         VentaRepositorio(base).actualizar(venta)
     assert _estado(base) == anterior

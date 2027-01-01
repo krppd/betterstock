@@ -275,6 +275,82 @@ def test_no_permite_devolver_mas_de_lo_vendido(tmp_path):
         )
 
 
+def test_un_codigo_de_otra_base_no_autoriza_devolver(tmp_path):
+    base, stock, ventas, _, _, _ = _armar(tmp_path)
+    comprobante = _vender_dos_items(ventas, date.today())
+    otra = CodigoRepositorio(tmp_path / "otra.db")
+    otra.inicializar()
+    _, codigo = otra.generar("Supervisor de otra base")
+
+    with pytest.raises(ErrorValidacion, match="código no es válido"):
+        registrar_con_codigo(
+            comprobante.identificador,
+            [{"codigo_producto": "1001", "cantidad": 1}],
+            usuario="admin",
+            motivo="Devolución con supervisor",
+            codigo=codigo,
+            base=base,
+            codigos=otra,
+        )
+
+    assert stock.buscar_producto("1001").stock_actual == 8
+    with conectar(base) as db:
+        assert db.execute("SELECT COUNT(*) FROM devoluciones").fetchone()[0] == 0
+
+
+def test_una_lectura_vieja_del_codigo_no_autoriza_devolver(tmp_path, monkeypatch):
+    base, stock, ventas, _, codigos, _ = _armar(tmp_path)
+    comprobante = _vender_dos_items(ventas, date.today())
+    modelo, codigo = codigos.generar("Supervisor")
+    codigos.revocar(modelo.identificador)
+    monkeypatch.setattr(
+        codigos, "buscar_activo_por_codigo", lambda _: object())
+
+    with pytest.raises(ErrorValidacion, match="código no es válido"):
+        registrar_con_codigo(
+            comprobante.identificador,
+            [{"codigo_producto": "1001", "cantidad": 1}],
+            usuario="admin",
+            motivo="Devolución con supervisor",
+            codigo=codigo,
+            base=base,
+            codigos=codigos,
+        )
+
+    assert stock.buscar_producto("1001").stock_actual == 8
+    with conectar(base) as db:
+        assert db.execute("SELECT COUNT(*) FROM devoluciones").fetchone()[0] == 0
+
+
+def test_la_ventana_devolucion_valida_el_codigo_ingresado(tmp_path, aplicacion, monkeypatch):
+    base, stock, ventas, _, codigos, anulaciones = _armar(tmp_path)
+    comprobante = _vender_dos_items(ventas, date.today())
+    modelo, codigo = codigos.generar("Supervisor")
+    codigos.revocar(modelo.identificador)
+    ventana = VentanaDetalleVenta(comprobante, None, anulaciones)
+    avisos = []
+    monkeypatch.setattr(ventana, "mostrar_advertencia", lambda _t, m: avisos.append(m))
+
+    class Dialogo:
+        motivo = "Defectuoso"
+        items_a_devolver = [{"codigo_producto": "1001", "cantidad": 1}]
+
+        def __init__(self, *args, **kwargs):
+            self.codigo = codigo
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr("views.ventana_detalle_venta.DialogoDevolucion", Dialogo)
+    ventana.devolucion_parcial()
+
+    assert any("código no es válido" in mensaje for mensaje in avisos)
+    assert stock.buscar_producto("1001").stock_actual == 8
+    with conectar(base) as db:
+        assert db.execute("SELECT COUNT(*) FROM devoluciones").fetchone()[0] == 0
+    _destruir(ventana)
+
+
 def test_supervisor_requerido(tmp_path):
     base, _, ventas, _, codigos, _ = _armar(tmp_path)
     comprobante = _vender_dos_items(ventas, date.today())

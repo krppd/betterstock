@@ -1,4 +1,5 @@
 use crate::caja_db::dia_cerrado;
+use crate::codigo_db::{self, MENSAJE_CODIGO_INVALIDO};
 use crate::db;
 use crate::dinero::{centavos, desde_centavos};
 use crate::errores::Error;
@@ -429,6 +430,68 @@ fn motivo_bloqueo(
     Ok("")
 }
 
+fn anular_en_tx(
+    tx: &Transaction<'_>,
+    identificador: &str,
+    fecha_iso: &str,
+    motivo: &str,
+    ahora_fecha_iso: &str,
+) -> Result<(Vec<String>, bool), Error> {
+    let Some(venta) = fila_venta(tx, identificador)? else {
+        return Err(Error::Validacion(
+            "No se encontró la venta indicada.".to_string(),
+        ));
+    };
+    if venta.anulada() {
+        return Err(Error::Validacion("La venta ya estaba anulada.".to_string()));
+    }
+    let bloqueo = motivo_bloqueo(
+        Some(tx),
+        venta.id,
+        &venta.fecha,
+        venta.requiere_cuenta,
+        ahora_fecha_iso,
+        None,
+    )?;
+    if !bloqueo.is_empty() {
+        return Err(Error::Validacion(bloqueo.to_string()));
+    }
+    let mut texto_anulacion = format!("Anulación {}", venta.identificador());
+    if !motivo.trim().is_empty() {
+        texto_anulacion.push_str(": ");
+        texto_anulacion.push_str(motivo.trim());
+    }
+    let entradas: Vec<(String, f64)> = venta
+        .detalle
+        .iter()
+        .filter(|renglon| !venta_dominio::es_codigo_comodin(&renglon.codigo))
+        .map(|renglon| (renglon.codigo.clone(), renglon.cantidad))
+        .collect();
+    let (ids, faltantes) = stock::aplicar_lote_en_transaccion(
+        tx,
+        "Entrada",
+        fecha_iso,
+        &texto_anulacion,
+        &entradas,
+        true,
+    )?;
+    let hubo_entradas = !ids.is_empty();
+    let cambios = tx
+        .execute(
+            "UPDATE ventas SET estado = 'anulada' WHERE id = ? AND estado != 'anulada'",
+            rusqlite::params![venta.id.unwrap_or_default()],
+        )
+        .map_err(|_| {
+            Error::Negocio("No se pudo completar la anulación. Revisá la venta.".to_string())
+        })?;
+    if cambios != 1 {
+        return Err(Error::Negocio(
+            "No se pudo completar la anulación. Revisá la venta.".to_string(),
+        ));
+    }
+    Ok((faltantes, hubo_entradas))
+}
+
 pub fn anular(
     ruta: &str,
     identificador: &str,
@@ -437,59 +500,36 @@ pub fn anular(
     ahora_fecha_iso: &str,
 ) -> Result<(Vec<String>, bool), Error> {
     db::escribir(ruta, |tx| {
-        let Some(venta) = fila_venta(tx, identificador)? else {
-            return Err(Error::Validacion(
-                "No se encontró la venta indicada.".to_string(),
-            ));
+        anular_en_tx(tx, identificador, fecha_iso, motivo, ahora_fecha_iso)
+    })
+}
+
+fn validar_motivo_anulacion(motivo: &str) -> Result<String, Error> {
+    let limpio = motivo.trim();
+    if limpio.is_empty() {
+        return Err(Error::Validacion(
+            "Escribí el motivo de la anulación.".to_string(),
+        ));
+    }
+    Ok(limpio.to_string())
+}
+
+pub fn anular_con_codigo(
+    ruta: &str,
+    identificador: &str,
+    fecha_iso: &str,
+    codigo: &str,
+    motivo: &str,
+    ahora_fecha_iso: &str,
+) -> Result<(String, Vec<String>, bool), Error> {
+    db::escribir(ruta, |tx| {
+        let Some(etiqueta) = codigo_db::validar_en_tx(tx, codigo)? else {
+            return Err(Error::Validacion(MENSAJE_CODIGO_INVALIDO.to_string()));
         };
-        if venta.anulada() {
-            return Err(Error::Validacion("La venta ya estaba anulada.".to_string()));
-        }
-        let bloqueo = motivo_bloqueo(
-            Some(tx),
-            venta.id,
-            &venta.fecha,
-            venta.requiere_cuenta,
-            ahora_fecha_iso,
-            None,
-        )?;
-        if !bloqueo.is_empty() {
-            return Err(Error::Validacion(bloqueo.to_string()));
-        }
-        let mut texto_anulacion = format!("Anulación {}", venta.identificador());
-        if !motivo.trim().is_empty() {
-            texto_anulacion.push_str(": ");
-            texto_anulacion.push_str(motivo.trim());
-        }
-        let entradas: Vec<(String, f64)> = venta
-            .detalle
-            .iter()
-            .filter(|renglon| !venta_dominio::es_codigo_comodin(&renglon.codigo))
-            .map(|renglon| (renglon.codigo.clone(), renglon.cantidad))
-            .collect();
-        let (ids, faltantes) = stock::aplicar_lote_en_transaccion(
-            tx,
-            "Entrada",
-            fecha_iso,
-            &texto_anulacion,
-            &entradas,
-            true,
-        )?;
-        let hubo_entradas = !ids.is_empty();
-        let cambios = tx
-            .execute(
-                "UPDATE ventas SET estado = 'anulada' WHERE id = ? AND estado != 'anulada'",
-                rusqlite::params![venta.id.unwrap_or_default()],
-            )
-            .map_err(|_| {
-                Error::Negocio("No se pudo completar la anulación. Revisá la venta.".to_string())
-            })?;
-        if cambios != 1 {
-            return Err(Error::Negocio(
-                "No se pudo completar la anulación. Revisá la venta.".to_string(),
-            ));
-        }
-        Ok((faltantes, hubo_entradas))
+        let motivo = validar_motivo_anulacion(motivo)?;
+        let (faltantes, hubo_entradas) =
+            anular_en_tx(tx, identificador, fecha_iso, &motivo, ahora_fecha_iso)?;
+        Ok((etiqueta, faltantes, hubo_entradas))
     })
 }
 
@@ -545,6 +585,29 @@ pub fn venta_anular(
 ) -> PyResult<(Vec<String>, bool)> {
     py.detach(|| anular(ruta, identificador, fecha_iso, motivo, ahora_fecha_iso))
         .map_err(|error| error.a_pyerr(py))
+}
+
+#[pyfunction]
+pub fn venta_anular_con_codigo(
+    py: Python<'_>,
+    ruta: &str,
+    identificador: &str,
+    fecha_iso: &str,
+    codigo: &str,
+    motivo: &str,
+    ahora_fecha_iso: &str,
+) -> PyResult<(String, Vec<String>, bool)> {
+    py.detach(|| {
+        anular_con_codigo(
+            ruta,
+            identificador,
+            fecha_iso,
+            codigo,
+            motivo,
+            ahora_fecha_iso,
+        )
+    })
+    .map_err(|error| error.a_pyerr(py))
 }
 
 const COLUMNAS_VENTA_REPO: [&str; 14] = [
@@ -940,11 +1003,5 @@ pub fn venta_interpretar_codigo(
 
 #[pyfunction]
 pub fn venta_validar_motivo_anulacion(py: Python<'_>, motivo: &str) -> PyResult<String> {
-    let limpio = motivo.trim();
-    if limpio.is_empty() {
-        return Err(
-            Error::Validacion("Escribí el motivo de la anulación.".to_string()).a_pyerr(py),
-        );
-    }
-    Ok(limpio.to_string())
+    validar_motivo_anulacion(motivo).map_err(|error| error.a_pyerr(py))
 }

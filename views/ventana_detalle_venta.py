@@ -15,7 +15,7 @@ from qfluentwidgets import BodyLabel, PushButton, TableWidget
 
 from models.medio_pago import AVISO_CUENTA, descripcion_de, es_efectivo
 from models.venta_registrada import RenglonVenta, VentaRegistrada
-from services.devoluciones import registrar_devolucion
+from services.devoluciones import registrar_con_codigo
 from services.excepciones import ErrorNegocio
 from services.gestor_anulaciones import (
     MENSAJE_SIN_SERVICIO,
@@ -364,7 +364,8 @@ class VentanaDetalleVenta(QDialog, VentanaBase):
         validar_codigo = None
         if self._gestor_anulaciones is not None:
             validar_codigo = self._gestor_anulaciones.codigo_valido
-            if hasattr(self._gestor_anulaciones, "_codigos") and hasattr(
+            base = getattr(self._gestor_anulaciones, "base", None)
+            if base is None and hasattr(self._gestor_anulaciones, "_codigos") and hasattr(
                 self._gestor_anulaciones._codigos, "ruta_archivo"
             ):
                 base = self._gestor_anulaciones._codigos.ruta_archivo
@@ -375,11 +376,12 @@ class VentanaDetalleVenta(QDialog, VentanaBase):
         if dialogo.exec() != QDialog.DialogCode.Accepted:
             return
         try:
-            dev = registrar_devolucion(
+            dev = registrar_con_codigo(
                 self._venta.referencia,
                 dialogo.items_a_devolver,
                 usuario=self._venta.usuario or "vendedor",
                 motivo=dialogo.motivo,
+                codigo=dialogo.codigo,
                 base=base,
             )
         except ErrorNegocio as error:

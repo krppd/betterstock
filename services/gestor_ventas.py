@@ -157,6 +157,38 @@ class GestorVentas:
             self._gestor_stock.repositorio_productos.notificar_cambios()
         return faltantes
 
+    @property
+    def base(self):
+        return self._gestor_stock.base
+
+    def anular_con_codigo(
+        self, identificador: int | str, fecha: date, codigo: str, motivo: str = ""
+    ) -> tuple[str, list[str]]:
+        base = self._gestor_stock.base
+        if base != self._estadisticas.base.resolve():
+            raise ErrorNegocio("El stock y las ventas deben estar en la misma base.")
+        dia = fecha.date() if isinstance(fecha, datetime) else fecha
+        try:
+            etiqueta, faltantes, hubo_entradas = nucleo.nativo.venta_anular_con_codigo(
+                str(ruta_db(base)),
+                str(identificador),
+                dia.isoformat(),
+                codigo or "",
+                motivo or "",
+                datetime.now().date().isoformat(),
+            )
+        except ErrorNegocio:
+            raise
+        except ValueError as error:
+            raise ErrorValidacion(str(error)) from error
+        except Exception as error:
+            logger.exception("Falló la anulación")
+            raise ErrorNegocio(
+                "No se pudo completar la anulación. Revisá la venta.") from error
+        if hubo_entradas:
+            self._gestor_stock.repositorio_productos.notificar_cambios()
+        return etiqueta, faltantes
+
     def motivo_bloqueo_anulacion(self, venta: VentaRegistrada) -> str:
         return self._plazo.motivo_bloqueo(venta, self._estadisticas.base)
 

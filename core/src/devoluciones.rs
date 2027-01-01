@@ -1,4 +1,5 @@
 use crate::cantidades;
+use crate::codigo_db::{self, MENSAJE_CODIGO_INVALIDO};
 use crate::db;
 use crate::decimal;
 use crate::dinero::redondear;
@@ -190,8 +191,8 @@ fn ejecutar_escritura(
     }
 }
 
-fn registrar(
-    ruta: &str,
+fn registrar_en_tx(
+    tx: &Transaction<'_>,
     identificador_texto: &str,
     items: Vec<ItemCrudo>,
     fecha_iso: &str,
@@ -205,106 +206,153 @@ fn registrar(
             "El motivo de la devolución es obligatorio.".to_string(),
         ));
     }
-    db::escribir(ruta, |tx| {
-        let Some(venta) = ventas_db::fila_venta(tx, identificador_texto)? else {
+    let Some(venta) = ventas_db::fila_venta(tx, identificador_texto)? else {
+        return Err(Error::Validacion(format!(
+            "No se encontró la venta {identificador_texto}."
+        )));
+    };
+    if venta.estado.trim().to_lowercase() == "anulada" {
+        return Err(Error::Validacion(
+            "No se puede devolver una venta anulada.".to_string(),
+        ));
+    }
+    if venta.requiere_cuenta {
+        return Err(Error::Validacion(AVISO_CUENTA.to_string()));
+    }
+    let id_numerico_venta = venta.id.unwrap_or_default();
+    let mut vendidos: HashMap<String, f64> = HashMap::new();
+    let mut precios: HashMap<String, f64> = HashMap::new();
+    for renglon in &venta.detalle {
+        let codigo = renglon.codigo.clone();
+        let cantidad = renglon.cantidad;
+        let acumulado = *vendidos.get(&codigo).unwrap_or(&0.0) + cantidad;
+        vendidos.insert(codigo.clone(), acumulado);
+        if let std::collections::hash_map::Entry::Vacant(entrada) = precios.entry(codigo) {
+            let precio = if cantidad != 0.0 {
+                redondear(renglon.subtotal() / cantidad, 2)
+            } else {
+                renglon.precio_unitario
+            };
+            entrada.insert(precio);
+        }
+    }
+    let mut devueltos = cantidades_devueltas_en(tx, id_numerico_venta)?;
+    let mut procesados = Vec::with_capacity(items.len());
+    for crudo in items {
+        let (codigo, cantidad, precio, subtotal) =
+            normalizar(crudo, &vendidos, &precios, identificador_texto)?;
+        let disponible = redondear(
+            *vendidos.get(&codigo).unwrap_or(&0.0) - *devueltos.get(&codigo).unwrap_or(&0.0),
+            4,
+        );
+        if cantidad > disponible {
             return Err(Error::Validacion(format!(
-                "No se encontró la venta {identificador_texto}."
+                "No se puede devolver más cantidad de la vendida para el producto '{codigo}'."
             )));
-        };
-        if venta.estado.trim().to_lowercase() == "anulada" {
-            return Err(Error::Validacion(
-                "No se puede devolver una venta anulada.".to_string(),
-            ));
         }
-        if venta.requiere_cuenta {
-            return Err(Error::Validacion(AVISO_CUENTA.to_string()));
-        }
-        let id_numerico_venta = venta.id.unwrap_or_default();
-        let mut vendidos: HashMap<String, f64> = HashMap::new();
-        let mut precios: HashMap<String, f64> = HashMap::new();
-        for renglon in &venta.detalle {
-            let codigo = renglon.codigo.clone();
-            let cantidad = renglon.cantidad;
-            let acumulado = *vendidos.get(&codigo).unwrap_or(&0.0) + cantidad;
-            vendidos.insert(codigo.clone(), acumulado);
-            if let std::collections::hash_map::Entry::Vacant(entrada) = precios.entry(codigo) {
-                let precio = if cantidad != 0.0 {
-                    redondear(renglon.subtotal() / cantidad, 2)
-                } else {
-                    renglon.precio_unitario
-                };
-                entrada.insert(precio);
-            }
-        }
-        let mut devueltos = cantidades_devueltas_en(tx, id_numerico_venta)?;
-        let mut procesados = Vec::with_capacity(items.len());
-        for crudo in items {
-            let (codigo, cantidad, precio, subtotal) =
-                normalizar(crudo, &vendidos, &precios, identificador_texto)?;
-            let disponible = redondear(
-                *vendidos.get(&codigo).unwrap_or(&0.0) - *devueltos.get(&codigo).unwrap_or(&0.0),
-                4,
-            );
-            if cantidad > disponible {
-                return Err(Error::Validacion(format!(
-                    "No se puede devolver más cantidad de la vendida para el producto '{codigo}'."
-                )));
-            }
-            *devueltos.entry(codigo.clone()).or_insert(0.0) += cantidad;
-            procesados.push((codigo, cantidad, precio, subtotal));
-        }
-        if procesados.is_empty() {
-            return Err(Error::Validacion(
-                "No se indicaron ítems para devolver.".to_string(),
-            ));
-        }
-        let mut suma = 0.0;
-        for (_, _, _, subtotal) in &procesados {
-            suma += *subtotal;
-        }
-        let total_devolucion = redondear(suma, 2);
-        let devolucion_id = ejecutar_escritura(
+        *devueltos.entry(codigo.clone()).or_insert(0.0) += cantidad;
+        procesados.push((codigo, cantidad, precio, subtotal));
+    }
+    if procesados.is_empty() {
+        return Err(Error::Validacion(
+            "No se indicaron ítems para devolver.".to_string(),
+        ));
+    }
+    let mut suma = 0.0;
+    for (_, _, _, subtotal) in &procesados {
+        suma += *subtotal;
+    }
+    let total_devolucion = redondear(suma, 2);
+    let devolucion_id = ejecutar_escritura(
+        tx,
+        "INSERT INTO devoluciones(venta_id, fecha, hora, usuario, total, anulada, motivo) \
+         VALUES (?, ?, ?, ?, ?, 0, ?)",
+        &[
+            &id_numerico_venta,
+            &fecha_iso,
+            &hora,
+            &usuario,
+            &total_devolucion,
+            &motivo_limpio,
+        ],
+        "No se registró la devolución.",
+    )?;
+    let texto_movimiento = format!("{PREFIJO_MOVIMIENTO} {identificador_texto}: {motivo_limpio}");
+    for (codigo, cantidad, precio, subtotal) in &procesados {
+        ejecutar_escritura(
             tx,
-            "INSERT INTO devoluciones(venta_id, fecha, hora, usuario, total, anulada, motivo) \
-             VALUES (?, ?, ?, ?, ?, 0, ?)",
-            &[
-                &id_numerico_venta,
-                &fecha_iso,
-                &hora,
-                &usuario,
-                &total_devolucion,
-                &motivo_limpio,
-            ],
-            "No se registró la devolución.",
+            "INSERT INTO devolucion_items(devolucion_id, codigo_producto, cantidad, \
+             precio_unitario, subtotal) VALUES (?, ?, ?, ?, ?)",
+            &[&devolucion_id, codigo, cantidad, precio, subtotal],
+            "No se registró el detalle de la devolución.",
         )?;
-        let texto_movimiento =
-            format!("{PREFIJO_MOVIMIENTO} {identificador_texto}: {motivo_limpio}");
-        for (codigo, cantidad, precio, subtotal) in &procesados {
-            ejecutar_escritura(
-                tx,
-                "INSERT INTO devolucion_items(devolucion_id, codigo_producto, cantidad, \
-                 precio_unitario, subtotal) VALUES (?, ?, ?, ?, ?)",
-                &[&devolucion_id, codigo, cantidad, precio, subtotal],
-                "No se registró el detalle de la devolución.",
-            )?;
-            if es_codigo_comodin(codigo) {
-                continue;
-            }
-            stock::movimiento_en_transaccion(
-                tx,
-                "Entrada",
-                codigo,
-                *cantidad,
-                fecha_iso,
-                &texto_movimiento,
-            )?;
+        if es_codigo_comodin(codigo) {
+            continue;
         }
-        Ok((
-            devolucion_id,
-            id_numerico_venta,
-            total_devolucion,
-            procesados,
-        ))
+        stock::movimiento_en_transaccion(
+            tx,
+            "Entrada",
+            codigo,
+            *cantidad,
+            fecha_iso,
+            &texto_movimiento,
+        )?;
+    }
+    Ok((
+        devolucion_id,
+        id_numerico_venta,
+        total_devolucion,
+        procesados,
+    ))
+}
+
+fn registrar(
+    ruta: &str,
+    identificador_texto: &str,
+    items: Vec<ItemCrudo>,
+    fecha_iso: &str,
+    hora: &str,
+    usuario: &str,
+    motivo: &str,
+) -> Result<Resultado, Error> {
+    db::escribir(ruta, |tx| {
+        registrar_en_tx(
+            tx,
+            identificador_texto,
+            items,
+            fecha_iso,
+            hora,
+            usuario,
+            motivo,
+        )
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn registrar_con_codigo(
+    ruta: &str,
+    codigo: &str,
+    identificador_texto: &str,
+    items: Vec<ItemCrudo>,
+    fecha_iso: &str,
+    hora: &str,
+    usuario: &str,
+    motivo: &str,
+) -> Result<(String, Resultado), Error> {
+    db::escribir(ruta, |tx| {
+        let Some(etiqueta) = codigo_db::validar_en_tx(tx, codigo)? else {
+            return Err(Error::Validacion(MENSAJE_CODIGO_INVALIDO.to_string()));
+        };
+        let resultado = registrar_en_tx(
+            tx,
+            identificador_texto,
+            items,
+            fecha_iso,
+            hora,
+            usuario,
+            motivo,
+        )?;
+        Ok((etiqueta, resultado))
     })
 }
 
@@ -320,6 +368,13 @@ pub fn cantidades_devueltas(
     })
 }
 
+fn extraer_items(items: &Bound<'_, PyAny>) -> PyResult<Vec<ItemCrudo>> {
+    items.try_iter().and_then(|iter| {
+        iter.map(|item| extraer_item(&item?))
+            .collect::<PyResult<Vec<_>>>()
+    })
+}
+
 #[pyfunction]
 pub fn devolucion_registrar(
     ruta: &str,
@@ -332,16 +387,42 @@ pub fn devolucion_registrar(
 ) -> PyResult<Resultado> {
     let py = identificador.py();
     let identificador: String = identificador.str()?.extract()?;
-    let items = items
-        .try_iter()
-        .and_then(|iter| {
-            iter.map(|item| extraer_item(&item?))
-                .collect::<PyResult<Vec<_>>>()
-        })
-        .map_err(|error| Error::Validacion(error.to_string()).a_pyerr(py))?;
+    let items =
+        extraer_items(items).map_err(|error| Error::Validacion(error.to_string()).a_pyerr(py))?;
     py.detach(|| {
         registrar(
             ruta,
+            &identificador,
+            items,
+            fecha_iso,
+            hora,
+            usuario,
+            motivo,
+        )
+    })
+    .map_err(|error| error.a_pyerr(py))
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn devolucion_registrar_con_codigo(
+    ruta: &str,
+    codigo: &str,
+    identificador: &Bound<'_, PyAny>,
+    items: &Bound<'_, PyAny>,
+    fecha_iso: &str,
+    hora: &str,
+    usuario: &str,
+    motivo: &str,
+) -> PyResult<(String, Resultado)> {
+    let py = identificador.py();
+    let identificador: String = identificador.str()?.extract()?;
+    let items =
+        extraer_items(items).map_err(|error| Error::Validacion(error.to_string()).a_pyerr(py))?;
+    py.detach(|| {
+        registrar_con_codigo(
+            ruta,
+            codigo,
             &identificador,
             items,
             fecha_iso,

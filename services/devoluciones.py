@@ -9,7 +9,7 @@ from typing import Any
 from config import DATA_DIR
 from repositories.codigo_repositorio import CodigoRepositorio
 from repositories.sqlite import ruta_db
-from services.excepciones import ErrorNegocio, ErrorValidacion
+from services.excepciones import ErrorNegocio
 from utils import nucleo
 
 
@@ -57,6 +57,45 @@ def cantidades_devueltas(
         str(ruta_db(base or DATA_DIR)), venta_id))
 
 
+def _preparar_devolucion(
+    items: list[Any] | dict[str, float],
+    fecha: date | str | None,
+    hora: str | None,
+) -> tuple[list[Any], str, str]:
+    if isinstance(items, dict):
+        items = [{"codigo_producto": k, "cantidad": v} for k, v in items.items()]
+    if items is None:
+        items = []
+    fecha_iso = (
+        fecha.strftime("%Y-%m-%d")
+        if isinstance(fecha, date)
+        else (fecha or date.today().strftime("%Y-%m-%d"))
+    )
+    hora_str = hora or datetime.now().strftime("%H:%M:%S")
+    return items, fecha_iso, hora_str
+
+
+def _armar_devolucion(
+    resultado: tuple[int, int, float, list[Any]],
+    fecha_iso: str,
+    hora_str: str,
+    usuario: str,
+    motivo: str,
+) -> Devolucion:
+    devolucion_id, id_numerico_venta, total_devolucion, procesados = resultado
+    return Devolucion(
+        id=devolucion_id,
+        venta_id=id_numerico_venta,
+        fecha=fecha_iso,
+        hora=hora_str,
+        usuario=usuario or "",
+        total=total_devolucion,
+        anulada=False,
+        motivo=(motivo or "").strip(),
+        items=[ItemDevolucion(*fila) for fila in procesados],
+    )
+
+
 def registrar_devolucion(
     venta_id: int | str,
     items: list[Any] | dict[str, float],
@@ -71,19 +110,9 @@ def registrar_devolucion(
     Restituye stock con movimientos 'Entrada' y motivo 'Devolución venta <id>'.
     La venta original queda intacta.
     """
-    motivo_limpio = (motivo or "").strip()
-    if isinstance(items, dict):
-        items = [{"codigo_producto": k, "cantidad": v} for k, v in items.items()]
-    if items is None:
-        items = []
-    fecha_iso = (
-        fecha.strftime("%Y-%m-%d")
-        if isinstance(fecha, date)
-        else (fecha or date.today().strftime("%Y-%m-%d"))
-    )
-    hora_str = hora or datetime.now().strftime("%H:%M:%S")
+    items, fecha_iso, hora_str = _preparar_devolucion(items, fecha, hora)
     try:
-        devolucion_id, id_numerico_venta, total_devolucion, procesados = nucleo.nativo.devolucion_registrar(
+        resultado = nucleo.nativo.devolucion_registrar(
             str(ruta_db(base or DATA_DIR)),
             venta_id,
             items,
@@ -94,18 +123,7 @@ def registrar_devolucion(
         )
     except ErrorSQLite as error:
         raise ErrorNegocio("No se pudo guardar la devolución.") from error
-    items_procesados = [ItemDevolucion(*fila) for fila in procesados]
-    return Devolucion(
-        id=devolucion_id,
-        venta_id=id_numerico_venta,
-        fecha=fecha_iso,
-        hora=hora_str,
-        usuario=usuario or "",
-        total=total_devolucion,
-        anulada=False,
-        motivo=motivo_limpio,
-        items=items_procesados,
-    )
+    return _armar_devolucion(resultado, fecha_iso, hora_str, usuario, motivo)
 
 
 def registrar_con_codigo(
@@ -117,19 +135,23 @@ def registrar_con_codigo(
     base: str | Path | None = None,
     codigos: CodigoRepositorio | None = None,
 ) -> Devolucion:
-    """Valida el código de supervisor antes de registrar la devolución."""
-    if codigos is None:
-        codigos = CodigoRepositorio(ruta_db(base or DATA_DIR))
-    encontrado = codigos.buscar_activo_por_codigo((codigo or "").strip())
-    if encontrado is None:
-        raise ErrorValidacion("El código no es válido.")
-    return registrar_devolucion(
-        venta_id,
-        items,
-        usuario=usuario,
-        motivo=motivo,
-        base=base,
-    )
+    """Valida el código de supervisor y registra la devolución en una transacción."""
+    del codigos
+    items, fecha_iso, hora_str = _preparar_devolucion(items, None, None)
+    try:
+        _etiqueta, resultado = nucleo.nativo.devolucion_registrar_con_codigo(
+            str(ruta_db(base or DATA_DIR)),
+            (codigo or "").strip(),
+            venta_id,
+            items,
+            fecha_iso,
+            hora_str,
+            usuario or "",
+            motivo or "",
+        )
+    except ErrorSQLite as error:
+        raise ErrorNegocio("No se pudo guardar la devolución.") from error
+    return _armar_devolucion(resultado, fecha_iso, hora_str, usuario, motivo)
 
 
 class ServicioDevoluciones:

@@ -182,6 +182,41 @@ def test_anular_con_codigo_revocado_falla(tmp_path):
     assert str(error.value) == "El código no es válido."
 
 
+def test_un_codigo_de_otra_base_no_autoriza_anular(tmp_path):
+    _, stock, ventas, _, _, _ = _armar(tmp_path)
+    hoy = date.today()
+    comprobante = _vender(ventas, hoy)
+    otra = CodigoRepositorio(tmp_path / "otra.db")
+    otra.inicializar()
+    _, codigo = otra.generar("Supervisor de otra base")
+    anulaciones = GestorAnulaciones(ventas, otra)
+
+    with pytest.raises(ErrorValidacion, match="código no es válido"):
+        anulaciones.anular_con_codigo(
+            comprobante.identificador, hoy, codigo, "Se cobró mal")
+
+    assert not VentaRepositorio(tmp_path / "anulaciones.db").buscar(
+        comprobante.identificador).anulada
+    assert stock.buscar_producto("1001").stock_actual == 9
+
+
+def test_una_lectura_vieja_del_codigo_no_autoriza_anular(tmp_path, monkeypatch):
+    base, stock, ventas, _, codigos, anulaciones = _armar(tmp_path)
+    hoy = date.today()
+    comprobante = _vender(ventas, hoy)
+    modelo, codigo = anulaciones.generar_codigo("Supervisor Ana")
+    codigos.revocar(modelo.identificador)
+    monkeypatch.setattr(
+        codigos, "buscar_activo_por_codigo", lambda _: object())
+
+    with pytest.raises(ErrorValidacion, match="código no es válido"):
+        anulaciones.anular_con_codigo(
+            comprobante.identificador, hoy, codigo, "Se cobró mal")
+
+    assert not VentaRepositorio(base).buscar(comprobante.identificador).anulada
+    assert stock.buscar_producto("1001").stock_actual == 9
+
+
 def test_una_venta_de_ayer_no_se_puede_anular(tmp_path):
     _, stock, ventas, _, _, anulaciones = _armar(tmp_path)
     ayer = date.today() - timedelta(days=1)

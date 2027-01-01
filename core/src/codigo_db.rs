@@ -9,6 +9,7 @@ use rusqlite::types::Value;
 use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
+pub const MENSAJE_CODIGO_INVALIDO: &str = "El código no es válido.";
 type CodigoActivo = (i64, String, String, String, String, bool);
 
 fn hex_a_bytes(texto: &str) -> Option<Vec<u8>> {

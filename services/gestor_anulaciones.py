@@ -6,9 +6,7 @@ import logging
 
 from models.codigo_anulacion import CodigoAnulacion
 from repositories.codigo_repositorio import CodigoRepositorio
-from services.excepciones import ErrorValidacion
 from services.gestor_ventas import GestorVentas
-from utils import nucleo
 
 MENSAJE_CODIGO_INVALIDO = "El código no es válido."
 MENSAJE_SIN_MOTIVO = "Escribí el motivo de la anulación."
@@ -50,13 +48,15 @@ class GestorAnulaciones:
     def revocar_codigo(self, identificador: int) -> bool:
         return self._codigos.revocar(identificador)
 
+    @property
+    def base(self):
+        return self._gestor_ventas.base
+
     def anular_con_codigo(self, identificador: str, fecha: date, codigo: str,
                           motivo: str) -> str:
-        encontrado = self._codigos.buscar_activo_por_codigo((codigo or "").strip())
-        if encontrado is None:
-            raise ErrorValidacion(MENSAJE_CODIGO_INVALIDO)
-        limpio = nucleo.nativo.venta_validar_motivo_anulacion(motivo or "")
-        self._ultimos_faltantes = self._gestor_ventas.anular(identificador, fecha, limpio)
+        etiqueta, faltantes = self._gestor_ventas.anular_con_codigo(
+            identificador, fecha, codigo or "", motivo or "")
+        self._ultimos_faltantes = faltantes
         if self._al_anular is not None:
             try:
                 self._al_anular(identificador)
@@ -64,7 +64,7 @@ class GestorAnulaciones:
                 logger.exception(
                     "Falló el aviso de anulación para la venta %s", identificador
                 )
-        return encontrado.etiqueta
+        return etiqueta
 
     def motivo_bloqueo(self, venta) -> str:
         return self._gestor_ventas.motivo_bloqueo_anulacion(venta)
