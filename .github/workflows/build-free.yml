@@ -35,17 +35,24 @@ jobs:
       - name: Build native core
         shell: pwsh
         run: |
-          $wheelDir = Join-Path $env:RUNNER_TEMP "bst-core-wheel"
-          if (Test-Path -LiteralPath $wheelDir) { Remove-Item -LiteralPath $wheelDir -Recurse -Force }
+          $wheelDir = Join-Path $env:RUNNER_TEMP ("bst-core-wheel-" + [guid]::NewGuid().ToString("N"))
           New-Item -ItemType Directory -Path $wheelDir | Out-Null
+          $env:SOURCE_DATE_EPOCH = "0"
           maturin build --release --locked --manifest-path core/Cargo.toml --interpreter python --out $wheelDir
           if ($LASTEXITCODE -ne 0) { throw "Falló la compilación de bst_core" }
           $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter "bst_core-*.whl" -File)
           if ($wheels.Count -ne 1) { throw "Se esperaba un único wheel de bst_core" }
-          python -m zipfile -t $wheels[0].FullName
+          $wheel = $wheels[0]
+          python -m zipfile -t $wheel.FullName
           if ($LASTEXITCODE -ne 0) { throw "El wheel de bst_core está dañado" }
-          python -m pip install --force-reinstall --no-deps --no-index --only-binary :all: $wheels[0].FullName
+          $wheelHash = (Get-FileHash -Algorithm SHA256 $wheel.FullName).Hash.ToLowerInvariant()
+          if ($wheelHash -notmatch '^[0-9a-f]{64}$') { throw "Hash SHA-256 inválido" }
+          $wheelUri = ([System.Uri]$wheel.FullName).AbsoluteUri
+          $requirements = Join-Path $wheelDir "requirements.txt"
+          "$wheelUri --hash=sha256:$wheelHash" | Set-Content -LiteralPath $requirements -Encoding ascii
+          python -m pip install --force-reinstall --no-deps --no-index --only-binary :all: --require-hashes -r $requirements
           if ($LASTEXITCODE -ne 0) { throw "No se pudo instalar bst_core" }
+          Remove-Item -LiteralPath $wheelDir -Recurse -Force
 
       - name: Build with PyInstaller
         env:

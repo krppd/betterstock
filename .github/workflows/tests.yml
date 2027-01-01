@@ -39,11 +39,15 @@ jobs:
         run: |
           shopt -s nullglob
           wheel_dir="$(mktemp -d)"
-          maturin build --release --locked --manifest-path core/Cargo.toml --interpreter python --out "$wheel_dir"
+          trap 'rm -rf "$wheel_dir"' EXIT
+          SOURCE_DATE_EPOCH=0 maturin build --release --locked --manifest-path core/Cargo.toml --interpreter python --out "$wheel_dir"
           wheels=("$wheel_dir"/bst_core-*.whl)
           test "${#wheels[@]}" -eq 1
           python -m zipfile -t "${wheels[0]}"
-          python -m pip install --force-reinstall --no-deps --no-index --only-binary :all: "${wheels[0]}"
+          wheel_hash="$(sha256sum "${wheels[0]}" | awk '{print $1}')"
+          test "${#wheel_hash}" -eq 64
+          printf '%s --hash=sha256:%s\n' "${wheels[0]}" "$wheel_hash" > "$wheel_dir/requirements.txt"
+          python -m pip install --force-reinstall --no-deps --no-index --only-binary :all: --require-hashes -r "$wheel_dir/requirements.txt"
       - name: Suite completa
         env:
           QT_QPA_PLATFORM: offscreen
