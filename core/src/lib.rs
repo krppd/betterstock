@@ -2,6 +2,7 @@
 
 use pyo3::prelude::*;
 
+mod admin_db;
 mod arqueo;
 mod backup_db;
 mod cantidades;
@@ -101,6 +102,11 @@ fn bst_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(usuario_db::usuario_hash_viejo, m)?)?;
     m.add_function(wrap_pyfunction!(usuario_db::usuario_normalizar, m)?)?;
     m.add_function(wrap_pyfunction!(usuario_db::usuario_normalizar_permiso, m)?)?;
+    m.add_function(wrap_pyfunction!(admin_db::movimiento_listar, m)?)?;
+    m.add_function(wrap_pyfunction!(admin_db::movimiento_agregar, m)?)?;
+    m.add_function(wrap_pyfunction!(admin_db::movimiento_filtrar, m)?)?;
+    m.add_function(wrap_pyfunction!(admin_db::movimiento_motivos, m)?)?;
+    m.add_function(wrap_pyfunction!(admin_db::movimiento_hay_devoluciones, m)?)?;
     m.add_function(wrap_pyfunction!(backup_db::backup_generar, m)?)?;
     m.add_function(wrap_pyfunction!(backup_db::backup_validar, m)?)?;
     m.add_function(wrap_pyfunction!(ventas::venta_subtotal_py, m)?)?;

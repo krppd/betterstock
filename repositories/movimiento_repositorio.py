@@ -2,20 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-import sqlite3
 
 from config import DATA_DIR
 from models.movimiento import Movimiento
-from repositories.sqlite import conectar, de_iso, ruta_db, transaccion_escritura
-
-
-def _fila(fila) -> dict[str, str]:
-    datos = {clave: "" if fila[clave] is None else str(fila[clave]) for clave in Movimiento.COLUMNAS}
-    datos["fecha"] = de_iso(datos["fecha"])
-    return datos
-
-
-_COLUMNAS = "id_movimiento, fecha, codigo_producto, tipo, cantidad, motivo"
+from repositories.sqlite import ruta_db
+from utils import nucleo
 
 
 class MovimientoRepositorio:
@@ -31,45 +22,32 @@ class MovimientoRepositorio:
         return Movimiento.COLUMNAS
 
     def inicializar(self) -> None:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        conexion.close()
+        nucleo.nativo.db_inicializar(str(ruta_db(self._ruta_archivo)))
 
     def listar(self) -> list[Movimiento]:
-        conexion = conectar(ruta_db(self._ruta_archivo))
-        try:
-            filas = conexion.execute(
-                f"SELECT {_COLUMNAS} FROM movimientos ORDER BY id_movimiento"
-            ).fetchall()
-        finally:
-            conexion.close()
         movimientos: list[Movimiento] = []
-        for fila in filas:
+        for fila in nucleo.nativo.movimiento_listar(
+                str(ruta_db(self._ruta_archivo))):
             try:
-                movimientos.append(Movimiento.from_dict(_fila(fila)))
+                movimientos.append(Movimiento.from_dict(fila))
             except ValueError:
                 continue
         return movimientos
 
-    def agregar(self, movimiento: Movimiento, *,
-                conexion: sqlite3.Connection | None = None) -> Movimiento:
+    def agregar(self, movimiento: Movimiento) -> Movimiento:
         if movimiento.id_movimiento is not None:
             raise ValueError("El movimiento ya tiene un número asignado.")
         fecha = movimiento.fecha
         if isinstance(fecha, datetime):
             fecha = fecha.date()
-        with transaccion_escritura(self._ruta_archivo, conexion) as db:
-            cursor = db.execute(
-                "INSERT INTO movimientos(fecha, codigo_producto, tipo, cantidad, motivo)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (
-                    fecha.isoformat(),
-                    movimiento.codigo_producto,
-                    movimiento.tipo,
-                    movimiento.cantidad,
-                    movimiento.motivo,
-                ),
-            )
-            if cursor.rowcount != 1:
-                raise sqlite3.IntegrityError("No se registró el movimiento de stock.")
-        movimiento.asignar_id(cursor.lastrowid)
+        identificador = nucleo.nativo.movimiento_agregar(
+            str(ruta_db(self._ruta_archivo)),
+            {
+                "fecha_iso": fecha.isoformat(),
+                "codigo_producto": movimiento.codigo_producto,
+                "tipo": movimiento.tipo,
+                "cantidad": movimiento.cantidad,
+                "motivo": movimiento.motivo,
+            })
+        movimiento.asignar_id(identificador)
         return movimiento
