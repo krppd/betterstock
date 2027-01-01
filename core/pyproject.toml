@@ -9,4 +9,5 @@ dynamic = ["version"]
 
 [tool.maturin]
 bindings = "pyo3"
+compatibility = "linux"
 locked = true
