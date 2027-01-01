@@ -258,6 +258,35 @@ def test_el_desborde_de_la_diferencia_de_turno_no_pisa_la_apertura(
         assert db.execute("SELECT * FROM turnos").fetchall() == antes
 
 
+def test_la_ventana_no_muestra_el_saldo_anterior_si_falla_el_arqueo(
+        base, servicio_cierre, ventas, reloj):
+    from views.ventana_cierre import VentanaCierre
+
+    _crear_venta_efectivo(ventas, HOY, "11:00:00", 15)
+    vista = VentanaCierre(servicio_cierre, "admin", "administrador")
+    try:
+        vista.ui.dateDia.setDate(HOY)
+        vista.recalcular()
+        assert vista.ui.btnCerrarCaja.isEnabled()
+        assert "15,00" in vista.ui.lblEsperado.text()
+        with closing(sqlite3.connect(base)) as db, db:
+            db.executemany("INSERT INTO ventas(fecha,hora,total) VALUES(?, '11:00:00', 1e36)",
+                           [(HOY.isoformat(),)] * 2)
+        with pytest.raises(ErrorCierre, match="importe"):
+            servicio_cierre.arqueo(HOY)
+        vista.recalcular()
+        assert not vista.ui.btnCerrarCaja.isEnabled()
+        assert "importe" in vista.ui.lblEsperado.text()
+        assert "15,00" not in vista.ui.lblEsperado.text()
+        assert not vista.ui.lblDiferencia.text()
+        with closing(sqlite3.connect(base)) as db, db:
+            db.execute("DELETE FROM ventas WHERE id > 1")
+        vista.recalcular()
+        assert vista.ui.btnCerrarCaja.isEnabled() and "15,00" in vista.ui.lblEsperado.text()
+    finally:
+        vista.deleteLater()
+
+
 def test_egreso_descuenta_el_efectivo(servicio_cierre, servicio_caja, ventas):
     _crear_venta_efectivo(ventas, HOY, "10:00:00", 1000.0)
 

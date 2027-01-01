@@ -52,9 +52,12 @@ class ServicioCierre:
             str(ruta_db(self._cierres.ruta_archivo)), dia.isoformat())
 
     def arqueo(self, dia: date) -> Cierre:
-        datos = nucleo.nativo.arqueo_periodo(
-            str(ruta_db(self._cierres.ruta_archivo)),
-            dia.isoformat(), dia.isoformat(), None, False)
+        try:
+            datos = nucleo.nativo.arqueo_periodo(
+                str(ruta_db(self._cierres.ruta_archivo)),
+                dia.isoformat(), dia.isoformat(), None, False)
+        except ErrorValidacion as error:
+            raise ErrorCierre(str(error)) from error
         if datos["advertencia"]:
             logger.warning(
                 "No se pudieron leer las devoluciones para el arqueo: %s",

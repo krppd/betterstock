@@ -440,7 +440,22 @@ class VentanaCaja(QWidget, VentanaBase):
         if turno_abierto:
             ya_cerrado = False
 
-        arqueo = self._servicio.arqueo(self.dia)
+        try:
+            arqueo = self._servicio.arqueo(self.dia)
+        except ErrorCierre as error:
+            self._arqueo_actual = None
+            self._estado_previo = None
+            self.ui.lblEsperado.setText(str(error))
+            self.ui.lblDiferencia.clear()
+            self.ui.tblMedios.hide()
+            self.ui.btnToggleMedios.hide()
+            self.ui.btnEstado.setText("Revisar caja")
+            self.ui.btnCerrarCaja.setEnabled(False)
+            self.btnIngreso.setEnabled(False)
+            self.btnEgreso.setEnabled(False)
+            self.btnAnularMovimiento.setEnabled(False)
+            self._cargar_movimientos()
+            return
         self._arqueo_actual = arqueo
         self._cargar_medios(arqueo)
         self._mostrar_esperado(arqueo)
@@ -723,7 +738,9 @@ class VentanaCaja(QWidget, VentanaBase):
         self.ui.spnEfectivo.blockSignals(False)
 
     def actualizar_diferencia(self) -> None:
-        arqueo = self._servicio.arqueo(self.dia)
+        arqueo = self._arqueo_actual
+        if arqueo is None:
+            return
         diferencia = float(diferencia_montos(
             self.ui.spnEfectivo.value(), arqueo.esperado_por_medio.efectivo))
         if abs(diferencia) < 0.01:
@@ -743,7 +760,12 @@ class VentanaCaja(QWidget, VentanaBase):
             return
 
         declarado = self.ui.spnEfectivo.value()
-        arqueo = self._servicio.arqueo(self.dia)
+        try:
+            arqueo = self._servicio.arqueo(self.dia)
+        except ErrorCierre as error:
+            self.mostrar_advertencia("Cierre", str(error))
+            self.recalcular()
+            return
         dialogo = DialogoCerrarCaja(
             declarado=declarado,
             esperado=arqueo.esperado_por_medio.efectivo,
