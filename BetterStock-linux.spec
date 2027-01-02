@@ -1,3 +1,4 @@
+import os
 import sys
 from importlib.util import find_spec
 from pathlib import Path
@@ -10,9 +11,14 @@ sys.path.insert(0, str(root))
 if find_spec("bst_core") is None or find_spec("bst_core.bst_core") is None:
     raise SystemExit("Missing native bst_core extension")
 
+sqlite_lib = Path(os.environ["BETTERSTOCK_SQLITE_LIB"]).resolve()
+if sqlite_lib.name != "libsqlite3.so.0" or not sqlite_lib.is_file():
+    raise SystemExit("Missing shared SQLite library")
+
 a = Analysis(
     [str(root / "app.py")],
     pathex=[str(root)],
+    binaries=[(str(sqlite_lib), ".")],
     datas=[
         (str(root / "Recursos"), "Recursos"),
         (str(root / "ui"), "ui"),

@@ -45,7 +45,7 @@ Depends: libc6 (>= 2.35), libgl1, libegl1, libdbus-1-3, libfontconfig1, libxkbco
 Recommends: cups
 Homepage: https://betterstock.tech
 Description: Inventory and point of sale management
- BetterStock Free manages stock, sales, cash, customers and receipts locally.
+ BetterStock manages stock, sales, cash, customers and receipts locally.
 CONTROL
 package="$dist_dir/betterstock_${version}_amd64.deb"
 dpkg-deb -Zxz -z3 --root-owner-group --build "$stage" "$package"

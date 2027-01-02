@@ -116,6 +116,17 @@ jobs:
           python -m pip install --only-binary :all: --require-hashes -r requirements-pip.txt
           python -m pip install --only-binary :all: --require-hashes -r requirements-build.txt
 
+      - name: Build shared SQLite
+        run: |
+          sqlite_dir="$RUNNER_TEMP/betterstock-sqlite"
+          packaging/build_sqlite.sh "$sqlite_dir"
+          {
+            printf 'SQLITE3_LIB_DIR=%s\n' "$sqlite_dir"
+            printf 'SQLITE3_INCLUDE_DIR=%s\n' "$sqlite_dir"
+            printf 'LD_LIBRARY_PATH=%s\n' "$sqlite_dir"
+            printf 'BETTERSTOCK_SQLITE_LIB=%s/libsqlite3.so.0\n' "$sqlite_dir"
+          } >> "$GITHUB_ENV"
+
       - name: Build native core
         run: |
           shopt -s nullglob
@@ -130,6 +141,9 @@ jobs:
           printf '%s --hash=sha256:%s\n' "${wheels[0]}" "$wheel_hash" > "$wheel_dir/requirements.txt"
           python -m pip install --force-reinstall --no-deps --no-index --only-binary :all: --require-hashes -r "$wheel_dir/requirements.txt"
 
+      - name: Verify shared SQLite
+        run: python packaging/verify_sqlite.py
+
       - name: Build with PyInstaller
         run: python -m PyInstaller --noconfirm --clean BetterStock-linux.spec
 
@@ -142,20 +156,32 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends "$PWD"/dist/betterstock_*_amd64.deb
           sandbox="$(mktemp -d)"
-          trap 'rm -rf "$sandbox"' EXIT
+          pid=""
+          trap 'if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; rm -rf "$sandbox"' EXIT
           test -x /usr/bin/betterstock
           test -f /usr/share/applications/betterstock.desktop
           export BETTERSTOCK_DATA_DIR="$sandbox/data"
           export XDG_RUNTIME_DIR="$sandbox/runtime"
-          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          export TMPDIR="$sandbox/tmp"
+          mkdir -m 700 "$XDG_RUNTIME_DIR" "$TMPDIR"
           export QT_QPA_PLATFORM=offscreen
-          set +e
-          timeout 15s /usr/bin/betterstock >"$sandbox/launch.log" 2>&1
-          result=$?
-          set -e
-          cat "$sandbox/launch.log"
-          test "$result" -eq 124
+          unset LD_LIBRARY_PATH
+          /usr/bin/betterstock >"$sandbox/launch.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 30); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              cat "$sandbox/launch.log"
+              exit 1
+            fi
+            if [[ -s "$BETTERSTOCK_DATA_DIR/betterstock.db" ]] && grep -q 'libsqlite3.so.0' "/proc/$pid/maps"; then
+              break
+            fi
+            sleep 1
+          done
           test -s "$BETTERSTOCK_DATA_DIR/betterstock.db"
+          test -f /opt/betterstock/_internal/libsqlite3.so.0
+          cmp /opt/betterstock/_internal/libsqlite3.so.0 "$BETTERSTOCK_SQLITE_LIB"
+          BETTERSTOCK_SQLITE_LIB=/opt/betterstock/_internal/libsqlite3.so.0 python packaging/verify_sqlite.py "$pid"
           python -c 'import os, sqlite3; db = sqlite3.connect(os.path.join(os.environ["BETTERSTOCK_DATA_DIR"], "betterstock.db")); assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)'
           (cd dist && sha256sum -c SHA256-linux.txt)
 
