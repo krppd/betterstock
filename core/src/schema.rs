@@ -363,11 +363,18 @@ pub fn inicializar(ruta: &str) -> Result<(), Error> {
     inicializar_conexion(&mut conexion, camino)
 }
 
+pub fn faltan_columnas_migradas(conexion: &Connection) -> bool {
+    conexion.prepare("SELECT productos.codigo_barras, productos.fecha_vencimiento, productos.promo_cantidad, productos.promo_precio, usuarios.permiso, usuarios.permisos_extra, cierres.usuario, ventas.pagos, cuenta_movimientos.hora, clientes.doc_tipo, clientes.doc_nro, clientes.cond_iva, clientes.email FROM productos, usuarios, cierres, ventas, cuenta_movimientos, clientes LIMIT 0").is_err()
+}
+
 pub fn asegurar_version(conexion: &mut Connection, ruta: &str) -> Result<(), Error> {
     let version: i64 = conexion
         .query_row("PRAGMA user_version", [], |fila| fila.get(0))
         .map_err(error_sqlite)?;
-    if version < VERSION_ESQUEMA || !existe(conexion, "index", "idx_lote_movimientos_lote")? {
+    if version < VERSION_ESQUEMA
+        || !existe(conexion, "index", "idx_lote_movimientos_lote")?
+        || faltan_columnas_migradas(conexion)
+    {
         inicializar_conexion(conexion, Path::new(ruta))?;
     }
     Ok(())

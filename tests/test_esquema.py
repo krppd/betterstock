@@ -124,3 +124,25 @@ def test_una_base_vieja_recibe_tablas_premium_e_indice_de_productos(tmp_path) ->
         }
     finally:
         conexion.close()
+
+
+def test_una_base_con_version_actual_pero_columna_faltante_se_migra_al_leer(tmp_path):
+    from contextlib import closing
+    import bst_core
+    ruta = str(tmp_path / "historial.db")
+    bst_core.db_inicializar(ruta)
+    with closing(sqlite3.connect(ruta)) as conexion, conexion:
+        conexion.execute("INSERT INTO productos(codigo,nombre,stock_actual,precio_venta) VALUES ('A1','Viejo',7,123.45)")
+        conexion.execute("ALTER TABLE productos DROP COLUMN fecha_vencimiento")
+        assert conexion.execute("PRAGMA user_version").fetchone()[0] == VERSION_ESQUEMA
+    producto = bst_core.producto_buscar(ruta, "A1")
+    assert producto["nombre"] == "Viejo"
+    assert float(producto["stock_actual"]) == 7
+    assert float(producto["precio_venta"]) == 123.45
+    assert producto["fecha_vencimiento"] == ""
+    assert "fecha_vencimiento" in columnas(ruta, "productos")
+    with closing(sqlite3.connect(ruta)) as conexion, conexion:
+        conexion.execute("ALTER TABLE productos DROP COLUMN fecha_vencimiento")
+    bst_core.producto_actualizar_precios(ruta, [("A1", 125.75)])
+    assert "fecha_vencimiento" in columnas(ruta, "productos")
+    assert float(bst_core.producto_buscar(ruta, "A1")["precio_venta"]) == 125.75

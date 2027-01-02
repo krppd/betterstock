@@ -22,21 +22,9 @@ This is the free, MIT-licensed edition. Fixes and improvements are developed her
 
 ## Download
 
-The portable Windows build is available on the [Releases page](https://github.com/krppd/betterstock/releases). Simply unzip the archive and run `BetterStock.exe`—there is no installer and nothing is written to the Windows registry. The SHA-256 checksum for every release archive is published alongside it in `SHA256.txt`.
+The portable Windows build is available on the [Releases page](https://github.com/krppd/betterstock/releases). Download the latest Windows ZIP, extract it, and run `BetterStock.exe`. The release is ready to use: no installer, Python, Rust, or manual compilation is required. The SHA-256 checksum for every release archive is published alongside it in `SHA256.txt`.
 
 The executable is not code-signed yet, so Windows SmartScreen will display a warning the first time you run it. See [Code signing policy](#code-signing-policy) for details.
-
-## Running from Source (Windows, PowerShell)
-
-BetterStock requires Python 3.14:
-
-```powershell
-py -3.14 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-python app.py
-```
 
 ## First Run & Uninstalling
 

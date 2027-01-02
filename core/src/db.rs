@@ -22,7 +22,7 @@ pub fn abrir_escritura(ruta: &str) -> Result<Connection, Error> {
     Ok(conexion)
 }
 
-pub fn abrir_lectura(ruta: &str) -> Result<Connection, Error> {
+fn abrir_lectura_base(ruta: &str) -> Result<Connection, Error> {
     let conexion = match Connection::open_with_flags(
         ruta,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -39,13 +39,18 @@ pub fn abrir_lectura(ruta: &str) -> Result<Connection, Error> {
     conexion
         .busy_timeout(Duration::from_millis(5000))
         .map_err(error_sqlite)?;
+    Ok(conexion)
+}
+
+pub fn abrir_lectura(ruta: &str) -> Result<Connection, Error> {
+    let conexion = abrir_lectura_base(ruta)?;
     let version: i64 = conexion
         .query_row("PRAGMA user_version", [], |fila| fila.get(0))
         .map_err(error_sqlite)?;
-    if version < 1 {
+    if version < 1 || schema::faltan_columnas_migradas(&conexion) {
         drop(conexion);
         schema::inicializar(ruta)?;
-        return abrir_lectura(ruta);
+        return abrir_lectura_base(ruta);
     }
     Ok(conexion)
 }
